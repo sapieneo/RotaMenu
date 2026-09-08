@@ -7,6 +7,7 @@ import { normalizePlan, resolvePlanContext } from '@/lib/plans';
 import { signTranslationBackgroundPayload } from '@/lib/ai/background-auth';
 import { resolveManagedVenue } from '@/lib/managed-venue';
 import { aiTierFor, consumeAiQuota, quotaStatus, refundAiQuota } from '@/lib/ai-quota';
+import { loadVenueTranslationState, missingInMenu } from '@/lib/translation-coverage';
 
 export const runtime = 'nodejs';
 
@@ -41,15 +42,16 @@ export async function POST(request: NextRequest) {
   // aksi halde başka organizasyondaki menü için RLS 403 döndürür.
   const database = isAdminSession() ? createAdminClient() : supabase;
 
-  const { data: menu } = await database
-    .from('menus')
-    .select('id')
-    .eq('venue_id', venue.id)
-    .eq('is_active', true)
-    .order('sort_order')
-    .limit(1)
-    .maybeSingle();
-  if (!menu) return NextResponse.json({ error: 'Aktif menü bulunamadı.' }, { status: 404 });
+  // ÇEVİRİ ARTIK İŞLETME DÜZEYİNDE — bütün aktif menüler kapsanır.
+  //
+  // Eskiden burada `.order('sort_order').limit(1)` vardı, yani yalnız İLK menü
+  // çevriliyordu. Çoklu menü özelliği geldikten sonra bu sessiz bir veri
+  // kaybına dönüştü: Amigos'un "Kokteyl" menüsü hiç çevrilmedi ama işletmenin
+  // ilk menüsü çevrildiği için dil seçici Almanca'yı yine de sunuyordu.
+  const state = await loadVenueTranslationState(database, venue.id);
+  if (state.menus.length === 0) {
+    return NextResponse.json({ error: 'Aktif menü bulunamadı.' }, { status: 404 });
+  }
 
   const { data: organization } = await database
     .from('organizations')
@@ -65,25 +67,41 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { data: categories } = await database.from('categories').select('id').eq('menu_id', menu.id);
-  const categoryIds = (categories ?? []).map((category) => category.id);
-  const { data: items } = categoryIds.length
-    ? await database.from('items').select('id, description').in('category_id', categoryIds)
+  const allItemIds = [...state.itemIdsByMenu.values()].flat();
+  const { data: items } = allItemIds.length
+    ? await database.from('items').select('id, description').in('id', allItemIds)
     : { data: [] as { id: string; description: string | null }[] };
   const missingDescriptionCount = parsed.data.withDescriptions
     ? (items ?? []).filter((item) => !item.description?.trim()).length
     : 0;
 
-  const { data: existingJobs } = await database
-    .from('menu_translation_jobs')
-    .select('locale, status')
-    .eq('menu_id', menu.id)
-    .eq('job_type', 'translation')
-    .in('locale', parsed.data.locales);
-  const completedLocales = new Set(
-    (existingJobs ?? []).filter((job) => job.status === 'completed').map((job) => job.locale)
-  );
-  const localesToRun = parsed.data.locales.filter((locale) => !completedLocales.has(locale));
+  // ── Ne çalıştırılacak? ───────────────────────────────────────────────────
+  // Ölçüt İŞ DURUMU DEĞİL, EKSİK ÜRÜN SAYISI.
+  //
+  // Eskiden "bu dilin işi completed ise atla" deniyordu. Bir menüye iş
+  // bittikten sonra sayfa eklenince o ürünler sonsuza kadar çevrilmeden
+  // kalıyordu: düğmeye basılıyor, uç `alreadyCompleted` dönüyor, hiçbir şey
+  // olmuyordu. Çiçek Lokanta'da 168 üründen 115'i bu yüzden Türkçe kaldı.
+  //
+  // Artık her (menü, dil) çifti için gerçekten çevrilmemiş ürün var mı diye
+  // bakılıyor. İş yoksa kota da harcanmıyor.
+  const pending: { menuId: string; locale: string; missing: number; total: number }[] = [];
+  for (const locale of parsed.data.locales) {
+    for (const menu of state.menus) {
+      const missing = missingInMenu(state, menu.id, locale);
+      if (missing > 0) {
+        pending.push({
+          menuId: menu.id,
+          locale,
+          missing,
+          total: state.itemIdsByMenu.get(menu.id)?.length ?? 0,
+        });
+      }
+    }
+  }
+  // Kota DİL başına sayılır, menü başına değil: müşteri "5 dile çevir" diye
+  // düşünüyor; menüsünü ikiye bölmüş olması ona iki kat pahalıya gelmemeli.
+  const localesToRun = [...new Set(pending.map((entry) => entry.locale))];
 
   // ── AI maliyet koruması ──────────────────────────────────────────────────
   // Birim = gerçekten çalıştırılacak dil sayısı + (varsa) açıklama işi.
@@ -113,14 +131,17 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const translationRows = localesToRun.map((locale) => ({
+  // Her (menü, dil) çifti ayrı bir iş: arka plan işçisi tek bir menüyü
+  // işliyor ve zaten çevirisi olan ürünleri atlıyor, dolayısıyla eksik
+  // tamamlama da aynı yoldan yürüyor.
+  const translationRows = pending.map((entry) => ({
     org_id: venue.org_id,
-    menu_id: menu.id,
+    menu_id: entry.menuId,
     job_type: 'translation',
-    locale,
+    locale: entry.locale,
     status: 'pending',
     progress: 0,
-    total_items: items?.length ?? 0,
+    total_items: entry.total,
     model: null,
     error_message: null,
     requested_by: user.id,
@@ -129,8 +150,8 @@ export async function POST(request: NextRequest) {
     ? await database
         .from('menu_translation_jobs')
         .upsert(translationRows, { onConflict: 'menu_id,job_type,locale' })
-        .select('id')
-    : { data: [] as { id: string }[], error: null };
+        .select('id, menu_id')
+    : { data: [] as { id: string; menu_id: string }[], error: null };
   const translationJobs = translationResult.data;
 
   /** İş başlatılamadıysa tüketilen AI kotasını geri ver. */
@@ -162,32 +183,65 @@ export async function POST(request: NextRequest) {
   }
 
   if (missingDescriptionCount > 0) {
-    const { data: descriptionJob, error } = await database
-      .from('menu_translation_jobs')
-      .upsert(
-        {
-          org_id: venue.org_id,
-          menu_id: menu.id,
-          job_type: 'description',
-          locale: 'tr',
-          status: 'pending',
-          progress: 0,
-          total_items: missingDescriptionCount,
-          model: null,
-          error_message: null,
-          requested_by: user.id,
-        },
-        { onConflict: 'menu_id,job_type,locale' }
-      )
-      .select('id')
-      .single();
-    if (error || !descriptionJob) {
-      await refundAll();
-      return NextResponse.json({ error: 'Açıklama işi oluşturulamadı.' }, { status: 500 });
+    // Açıklama üretimi de menü başına yürüyor. Bir menünün çevirileri KENDİ
+    // açıklama işinin arkasına zincirleniyor: aksi halde ilk menünün
+    // açıklamaları biter bitmez bütün menülerin çevirisi başlar ve ikinci
+    // menünün ürünleri açıklamasız çevrilirdi.
+    const descriptionByItemId = new Map(
+      (items ?? []).map((item) => [item.id as string, (item.description as string | null) ?? null])
+    );
+    const followupsByMenu = new Map<string, string[]>();
+    for (const job of translationJobs) {
+      const list = followupsByMenu.get(job.menu_id) ?? [];
+      list.push(job.id);
+      followupsByMenu.set(job.menu_id, list);
     }
-    if (!(await enqueue(origin, descriptionJob.id, followupJobIds))) {
+
+    const chainedMenuIds = new Set<string>();
+    for (const menu of state.menus) {
+      const itemIds = state.itemIdsByMenu.get(menu.id) ?? [];
+      const missing = itemIds.filter((id) => !descriptionByItemId.get(id)?.trim()).length;
+      if (missing === 0) continue;
+
+      const { data: descriptionJob, error } = await database
+        .from('menu_translation_jobs')
+        .upsert(
+          {
+            org_id: venue.org_id,
+            menu_id: menu.id,
+            job_type: 'description',
+            locale: 'tr',
+            status: 'pending',
+            progress: 0,
+            total_items: missing,
+            model: null,
+            error_message: null,
+            requested_by: user.id,
+          },
+          { onConflict: 'menu_id,job_type,locale' }
+        )
+        .select('id')
+        .single();
+      if (error || !descriptionJob) {
+        await refundAll();
+        return NextResponse.json({ error: 'Açıklama işi oluşturulamadı.' }, { status: 500 });
+      }
+      const chained = followupsByMenu.get(menu.id) ?? [];
+      if (!(await enqueue(origin, descriptionJob.id, chained))) {
+        await refundAll();
+        return NextResponse.json({ error: 'Açıklama işi başlatılamadı.' }, { status: 502 });
+      }
+      chainedMenuIds.add(menu.id);
+    }
+
+    // Açıklaması eksik olmayan menülerin çevirileri doğrudan başlar.
+    const standalone = translationJobs
+      .filter((job) => !chainedMenuIds.has(job.menu_id))
+      .map((job) => job.id);
+    const queued = await Promise.all(standalone.map((jobId) => enqueue(origin, jobId)));
+    if (queued.some((success) => !success)) {
       await refundAll();
-      return NextResponse.json({ error: 'Açıklama işi başlatılamadı.' }, { status: 502 });
+      return NextResponse.json({ error: 'Bazı çeviri işleri başlatılamadı. Lütfen tekrar deneyin.' }, { status: 502 });
     }
   } else {
     const queued = await Promise.all(followupJobIds.map((jobId) => enqueue(origin, jobId)));

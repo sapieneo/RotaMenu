@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MenuLanguage } from '@/lib/languages';
+import type { LocaleCoverage } from '@/lib/translation-coverage';
 
 export type TranslationJobView = {
   id: string;
@@ -20,6 +21,8 @@ export function LanguageManager({
   venueName,
   languages,
   jobs,
+  coverage,
+  menuCount,
   missingDescriptions,
   itemCount,
   planLabel,
@@ -29,6 +32,9 @@ export function LanguageManager({
   venueName: string;
   languages: MenuLanguage[];
   jobs: TranslationJobView[];
+  /** Dil başına gerçek sayım — iş durumu değil, çevrilmiş ürün sayısı. */
+  coverage: LocaleCoverage[];
+  menuCount: number;
   missingDescriptions: number;
   itemCount: number;
   planLabel: string;
@@ -40,9 +46,31 @@ export function LanguageManager({
     for (const job of jobs) if (job.job_type === 'translation' && !map.has(job.locale)) map.set(job.locale, job);
     return map;
   }, [jobs]);
+  const coverageByLocale = useMemo(
+    () => new Map(coverage.map((entry) => [entry.locale, entry])),
+    [coverage]
+  );
+  /**
+   * "Hazır" ölçütü artık iş durumu DEĞİL, eksik ürün sayısı.
+   *
+   * `status === 'completed'` bir dilin bittiğini göstermiyordu: iş bittikten
+   * sonra menüye eklenen ürünler çevrilmemiş kalıyor ama iş hâlâ "completed"
+   * duruyordu. Ekran "hazır" diyor, misafir yarısı Türkçe bir menü görüyordu.
+   */
   const completed = useMemo(
-    () => languages.filter((language) => latestJobs.get(language.code)?.status === 'completed').map((language) => language.code),
-    [languages, latestJobs]
+    () =>
+      languages
+        .filter((language) => {
+          const entry = coverageByLocale.get(language.code);
+          return Boolean(entry && entry.translated > 0 && entry.missing === 0);
+        })
+        .map((language) => language.code),
+    [coverageByLocale, languages]
+  );
+  /** Başlanmış ama bitmemiş diller — düğmenin asıl hedefi bunlar. */
+  const partial = useMemo(
+    () => coverage.filter((entry) => entry.translated > 0 && entry.missing > 0),
+    [coverage]
   );
   const translationsDisabled = maxTargets === 0;
   const [selected, setSelected] = useState<string[]>(() => {
@@ -133,7 +161,10 @@ export function LanguageManager({
         alreadyCompleted?: boolean;
       };
       if (!response.ok) throw new Error(payload.error ?? 'Çeviri başlatılamadı.');
-      const localesToRun = selected.filter((locale) => latestJobs.get(locale)?.status !== 'completed');
+      const localesToRun = selected.filter((locale) => {
+        const entry = coverageByLocale.get(locale);
+        return !entry || entry.missing > 0;
+      });
       setQueuedLocales(payload.alreadyCompleted || payload.jobs === 0 ? [] : localesToRun);
       setQueuedAt(Date.now());
       setMessage(
@@ -189,10 +220,41 @@ export function LanguageManager({
       </header>
 
       <section className="mt-6 grid gap-3 sm:grid-cols-3">
-        <InfoCard label="Ürün" value={String(itemCount)} />
+        <InfoCard
+          label="Ürün"
+          value={menuCount > 1 ? `${itemCount} · ${menuCount} menü` : String(itemCount)}
+        />
         <InfoCard label="Eksik açıklama" value={String(missingDescriptions)} tone={missingDescriptions ? 'amber' : 'green'} />
-        <InfoCard label="Hazır çeviri" value={`${completed.length} dil`} />
+        <InfoCard label="Tamamlanmış dil" value={`${completed.length} dil`} tone={partial.length ? 'amber' : undefined} />
       </section>
+
+      {/* Yarım kalmış diller en görünür yerde durmalı: menüye sonradan sayfa
+          eklendiğinde eski davranışta hiçbir uyarı yoktu, dil "hazır"
+          görünmeye devam ediyordu ve eksik ürünler misafirde Türkçe çıkıyordu. */}
+      {partial.length > 0 && (
+        <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <p className="font-semibold text-amber-900">
+            {partial.length === 1 ? 'Bir dil yarım kaldı' : `${partial.length} dil yarım kaldı`}
+          </p>
+          <p className="mt-1 text-sm text-amber-800">
+            Menüye sonradan eklenen ürünler henüz çevrilmedi. Aşağıdan bu dilleri seçip
+            çeviriyi başlatın — yalnızca eksik ürünler işlenir, tamamı yeniden çevrilmez.
+          </p>
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {partial.map((entry) => {
+              const language = languages.find((item) => item.code === entry.locale);
+              return (
+                <li
+                  key={entry.locale}
+                  className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-900 ring-1 ring-amber-200"
+                >
+                  {language?.name ?? entry.locale}: {entry.translated}/{entry.total}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {missingDescriptions > 0 && (
         <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -224,8 +286,8 @@ export function LanguageManager({
         <TranslationActivity items={translatingLanguages} />
       )}
 
-      <LanguageSection title="Türkiye ve komşu coğrafya için önemli diller" languages={neighborLanguages} selected={selected} jobs={latestJobs} onToggle={toggle} disabled={translationsDisabled} />
-      <LanguageSection title="Dünyada yaygın diller" languages={popularLanguages} selected={selected} jobs={latestJobs} onToggle={toggle} disabled={translationsDisabled} />
+      <LanguageSection title="Türkiye ve komşu coğrafya için önemli diller" languages={neighborLanguages} selected={selected} jobs={latestJobs} coverage={coverageByLocale} onToggle={toggle} disabled={translationsDisabled} />
+      <LanguageSection title="Dünyada yaygın diller" languages={popularLanguages} selected={selected} jobs={latestJobs} coverage={coverageByLocale} onToggle={toggle} disabled={translationsDisabled} />
 
       <div className="sticky bottom-4 mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white/95 p-4 shadow-lg backdrop-blur">
         <div>
@@ -249,11 +311,12 @@ export function LanguageManager({
   );
 }
 
-function LanguageSection({ title, languages, selected, jobs, onToggle, disabled }: {
+function LanguageSection({ title, languages, selected, jobs, coverage, onToggle, disabled }: {
   title: string;
   languages: MenuLanguage[];
   selected: string[];
   jobs: Map<string, TranslationJobView>;
+  coverage: Map<string, LocaleCoverage>;
   onToggle: (code: string) => void;
   disabled: boolean;
 }) {
@@ -263,13 +326,14 @@ function LanguageSection({ title, languages, selected, jobs, onToggle, disabled 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {languages.map((language) => {
           const job = jobs.get(language.code);
+          const cover = coverage.get(language.code);
           return (
             <button key={language.code} onClick={() => onToggle(language.code)} disabled={disabled} className={`rounded-2xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-55 ${selected.includes(language.code) ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-stone-200 bg-white hover:border-brand-300'}`}>
               <div className="flex items-start justify-between gap-3">
                 <div><p className="font-semibold text-stone-900">{language.name}</p><p className="mt-0.5 text-sm text-stone-500">{language.nativeName}</p></div>
                 <span className={`flex h-5 w-5 items-center justify-center rounded border text-xs ${selected.includes(language.code) ? 'border-brand-600 bg-brand-600 text-white' : 'border-stone-300'}`}>{selected.includes(language.code) ? '✓' : ''}</span>
               </div>
-              {job && <JobStatus job={job} />}
+              {(job || cover) && <LocaleStatus job={job} coverage={cover} />}
             </button>
           );
         })}
@@ -278,9 +342,34 @@ function LanguageSection({ title, languages, selected, jobs, onToggle, disabled 
   );
 }
 
-function JobStatus({ job }: { job: TranslationJobView }) {
-  const label = job.status === 'completed' ? 'Hazır' : job.status === 'failed' ? 'Başarısız — tekrar deneyin' : job.status === 'processing' ? `%${job.progress} çevriliyor` : 'Sırada';
-  return <p className={`mt-3 text-xs font-medium ${job.status === 'completed' ? 'text-emerald-700' : job.status === 'failed' ? 'text-red-600' : 'text-amber-700'}`}>{label}</p>;
+/**
+ * Dil kartındaki durum satırı.
+ *
+ * Sıra önemli: ÖNCE "şu an çalışıyor mu" (bu bir anlık durum), SONRA sayım
+ * (bu kalıcı gerçek). Eskiden yalnız iş durumu yazılıyordu ve "Hazır" etiketi
+ * yarısı çevrilmemiş menülerde de görünüyordu.
+ */
+function LocaleStatus({ job, coverage }: { job?: TranslationJobView; coverage?: LocaleCoverage }) {
+  if (job && (job.status === 'processing' || job.status === 'pending')) {
+    const label = job.status === 'processing' ? `%${job.progress} çevriliyor` : 'Sırada';
+    return <p className="mt-3 text-xs font-medium text-amber-700">{label}</p>;
+  }
+  if (job?.status === 'failed' && !coverage) {
+    return <p className="mt-3 text-xs font-medium text-red-600">Başarısız — tekrar deneyin</p>;
+  }
+  if (!coverage || coverage.translated === 0) {
+    return job?.status === 'failed'
+      ? <p className="mt-3 text-xs font-medium text-red-600">Başarısız — tekrar deneyin</p>
+      : null;
+  }
+  if (coverage.missing === 0) {
+    return <p className="mt-3 text-xs font-medium text-emerald-700">Hazır · {coverage.total} ürün</p>;
+  }
+  return (
+    <p className="mt-3 text-xs font-medium text-amber-700">
+      {coverage.translated}/{coverage.total} çevrildi · {coverage.missing} eksik
+    </p>
+  );
 }
 
 function JobBanner({ label, job }: { label: string; job: TranslationJobView }) {
