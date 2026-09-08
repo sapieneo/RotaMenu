@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
 import { authorizeImageTarget } from '@/lib/image-access';
+import { invalidateItemTranslations, refreshMissingTranslations } from '@/lib/translation-refresh';
 
 export const runtime = 'nodejs';
 
@@ -106,6 +107,16 @@ export async function POST(request: NextRequest) {
     console.error('[api/menu/item] compliance row failed', { itemId: item.id, message: compErr.message });
   }
 
+  // Yeni ürün, işletmenin kullandığı dillerde otomatik olarak çeviri sırasına
+  // girer. Eskiden ürün eklemek çeviriyi hiç tetiklemiyordu: menü yayında
+  // kalıyor, yeni ürün misafirin Almanca menüsünde Türkçe görünüyordu.
+  // Sessiz çalışır — çevirinin başlamaması ürün eklemeyi bozmaz.
+  await refreshMissingTranslations(admin, {
+    venueId: access.target.venueId,
+    orgId: access.target.orgId,
+    requestedBy: access.user?.id ?? null,
+  });
+
   return NextResponse.json({ item }, { status: 201 });
 }
 
@@ -146,6 +157,23 @@ export async function PATCH(request: NextRequest) {
     console.error('[api/menu/item] update failed', { code: error?.code, message: error?.message });
     return NextResponse.json({ error: 'Ürün güncellenemedi.' }, { status: 500 });
   }
+
+  // METİN DEĞİŞTİYSE ESKİ ÇEVİRİ ARTIK YANLIŞTIR. Çeviri satırı ürüne bağlıydı
+  // ama içeriğine bağlı değildi: "Kuzu Şiş"i "Tavuk Şiş" yapan biri, misafirin
+  // Almanca menüsünde "Lammspieß" görmeye devam ediyordu. Eksik çeviriden
+  // kötüsü yanlış çeviridir; satırları silip yeniden çevirtiyoruz.
+  const textChanged =
+    b.name !== undefined || b.description !== undefined || b.ingredients !== undefined;
+  if (textChanged) {
+    const admin = createAdminClient();
+    await invalidateItemTranslations(admin, b.itemId);
+    await refreshMissingTranslations(admin, {
+      venueId: access.target.venueId,
+      orgId: access.target.orgId,
+      requestedBy: access.user?.id ?? null,
+    });
+  }
+
   return NextResponse.json({ item });
 }
 

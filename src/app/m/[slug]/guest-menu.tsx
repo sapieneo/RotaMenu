@@ -267,6 +267,15 @@ export type GuestAd = {
   mediaType: 'image' | 'video';
   durationSeconds: number;
   clickUrl: string | null;
+  /**
+   * Gösterim/tıklama sayaca yazılsın mı?
+   *
+   * Sahibi kendi menüsünü açtığında reklam GÖRÜNÜR ama SAYILMAZ. Eskiden
+   * sahibe reklam hiç gösterilmiyordu; ajans modunda bu, reklamın hiç
+   * çalışmaması demekti: bütün işletmeler aynı yönetici hesabına bağlı
+   * olduğu için reklamı deneyecek tek kişi zaten "sahip" sayılıyordu.
+   */
+  measure: boolean;
 };
 
 export type GuestVenue = {
@@ -2950,12 +2959,15 @@ function AdSplash({
 
   useEffect(() => {
     // Gösterim ölçümü — sessiz, misafire hiçbir şey göstermez.
-    void fetch('/api/ad-event', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adId: ad.id, venueId, kind: 'impression' }),
-      keepalive: true,
-    }).catch(() => {});
+    // Sahibin kendi önizlemesi sayaca yazılmaz (bkz. GuestAd.measure).
+    if (ad.measure) {
+      void fetch('/api/ad-event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adId: ad.id, venueId, kind: 'impression' }),
+        keepalive: true,
+      }).catch(() => {});
+    }
 
     const frame = window.requestAnimationFrame(() => setStarted(true));
     const tick = window.setInterval(() => setLeft((v) => Math.max(0, v - 1)), 1000);
@@ -2967,7 +2979,7 @@ function AdSplash({
   }, []);
 
   function handleClick() {
-    if (!ad.clickUrl) return;
+    if (!ad.clickUrl || !ad.measure) return;
     void fetch('/api/ad-event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

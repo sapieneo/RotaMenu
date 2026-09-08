@@ -4,7 +4,7 @@ import { createAdminClient, createClient } from '@/lib/supabase/server';
 import { isAdminSession } from '@/lib/admin-auth';
 import { isSupportedMenuLanguage } from '@/lib/languages';
 import { normalizePlan, resolvePlanContext } from '@/lib/plans';
-import { signTranslationBackgroundPayload } from '@/lib/ai/background-auth';
+import { enqueueTranslationJob, getNetlifyOrigin } from '@/lib/translation-refresh';
 import { resolveManagedVenue } from '@/lib/managed-venue';
 import { aiTierFor, consumeAiQuota, quotaStatus, refundAiQuota } from '@/lib/ai-quota';
 import { loadVenueTranslationState, missingInMenu } from '@/lib/translation-coverage';
@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Açıklama işi oluşturulamadı.' }, { status: 500 });
       }
       const chained = followupsByMenu.get(menu.id) ?? [];
-      if (!(await enqueue(origin, descriptionJob.id, chained))) {
+      if (!(await enqueueTranslationJob(origin, descriptionJob.id, chained))) {
         await refundAll();
         return NextResponse.json({ error: 'Açıklama işi başlatılamadı.' }, { status: 502 });
       }
@@ -238,13 +238,13 @@ export async function POST(request: NextRequest) {
     const standalone = translationJobs
       .filter((job) => !chainedMenuIds.has(job.menu_id))
       .map((job) => job.id);
-    const queued = await Promise.all(standalone.map((jobId) => enqueue(origin, jobId)));
+    const queued = await Promise.all(standalone.map((jobId) => enqueueTranslationJob(origin, jobId)));
     if (queued.some((success) => !success)) {
       await refundAll();
       return NextResponse.json({ error: 'Bazı çeviri işleri başlatılamadı. Lütfen tekrar deneyin.' }, { status: 502 });
     }
   } else {
-    const queued = await Promise.all(followupJobIds.map((jobId) => enqueue(origin, jobId)));
+    const queued = await Promise.all(followupJobIds.map((jobId) => enqueueTranslationJob(origin, jobId)));
     if (queued.some((success) => !success)) {
       await refundAll();
       return NextResponse.json({ error: 'Bazı çeviri işleri başlatılamadı. Lütfen tekrar deneyin.' }, { status: 502 });
@@ -252,33 +252,4 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ jobs: followupJobIds.length, descriptions: missingDescriptionCount }, { status: 202 });
-}
-
-type NetlifyRuntimeGlobal = typeof globalThis & { Netlify?: { env: { get(name: string): string | undefined } } };
-
-function getEnv(name: string) {
-  return (globalThis as NetlifyRuntimeGlobal).Netlify?.env.get(name) ?? process.env[name];
-}
-
-function getNetlifyOrigin() {
-  const siteId = getEnv('SITE_ID');
-  const origin = getEnv('DEPLOY_PRIME_URL') ?? getEnv('URL');
-  return siteId && origin ? origin : null;
-}
-
-async function enqueue(origin: string, jobId: string, followupJobIds: string[] = []) {
-  const secret = getEnv('SUPABASE_SERVICE_ROLE_KEY');
-  if (!secret) return false;
-  const payload = JSON.stringify({ jobId, followupJobIds });
-  const signature = signTranslationBackgroundPayload(payload, secret);
-  try {
-    const response = await fetch(`${origin}/.netlify/functions/menu-translate-background`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-RotaMenu-Signature': signature },
-      body: payload,
-    });
-    return response.status === 202;
-  } catch {
-    return false;
-  }
 }

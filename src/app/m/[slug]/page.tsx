@@ -7,7 +7,6 @@ import { showRotaMenuBadge, resolvePlanContext } from '@/lib/plans';
 import { CODE_BY_ID } from '@/lib/allergens';
 import { DIETARY_CODE_BY_ID } from '@/lib/dietary';
 import { MENU_LANGUAGE_BY_CODE, SOURCE_LANGUAGE } from '@/lib/languages';
-import { GUEST_LOCALE_MIN_PERCENT } from '@/lib/translation-coverage';
 import {
   GuestMenu,
   type GuestCategory,
@@ -250,34 +249,12 @@ export default async function GuestMenuPage({
   );
   const categoryTranslationsList = categoryTranslations ?? [];
   const itemTranslationsList = itemTranslations ?? [];
-  // ── Hangi diller misafire sunulur? ──────────────────────────────────────
-  // Ölçüt yalnız "tamamlanmış iş var mı" olamaz: bir menüde iş bittikten
-  // sonra eklenen ürünler çevrilmeden kalıyordu ve çoklu menüde ikinci menü
-  // hiç çevrilmemiş olsa bile dil sunuluyordu. Canlıda bir menü 168 üründen
-  // 53'ü çevrilmiş hâlde "Arapça" olarak sunuluyordu.
-  //
-  // Çevrilmemiş ürün zaten Türkçe adıyla görünür, yani menü kullanılabilir
-  // kalır — bu yüzden %100 şartı koymuyoruz; tek bir yeni ürün dili
-  // kaybettirmemeli. Ama yarıdan azı çevrilmişse ortada o dilde bir menü
-  // yoktur, dili sunmak misafiri yanıltır.
-  const translatedCountByLocale = new Map<string, number>();
-  for (const row of itemTranslationsList) {
-    translatedCountByLocale.set(row.locale, (translatedCountByLocale.get(row.locale) ?? 0) + 1);
-  }
-  const totalItemCount = itemIds.length;
   const availableLocaleCodes = [...new Set((completedJobs ?? []).map((job) => job.locale))].filter(
-    (locale) => {
-      if (!MENU_LANGUAGE_BY_CODE.has(locale)) return false;
+    (locale) =>
+      MENU_LANGUAGE_BY_CODE.has(locale) &&
       // Tamamlanmış iş var ama hiç çeviri satırı yoksa (silinmiş/boş menü)
       // dil seçiciyi kirletmesin.
-      const hasAnyRow =
-        categoryTranslationsList.some((row) => row.locale === locale) ||
-        itemTranslationsList.some((row) => row.locale === locale);
-      if (!hasAnyRow) return false;
-      if (totalItemCount === 0) return true;
-      const percent = ((translatedCountByLocale.get(locale) ?? 0) / totalItemCount) * 100;
-      return percent >= GUEST_LOCALE_MIN_PERCENT;
-    }
+      (categoryTranslationsList.some((row) => row.locale === locale) || itemTranslationsList.some((row) => row.locale === locale))
   );
   const requestedLocale = searchParams?.lang ?? SOURCE_LANGUAGE.code;
   const currentLocale = availableLocaleCodes.includes(requestedLocale) ? requestedLocale : SOURCE_LANGUAGE.code;
@@ -429,10 +406,19 @@ export default async function GuestMenuPage({
     ...availableLocaleCodes.map((code) => MENU_LANGUAGE_BY_CODE.get(code)).filter(Boolean),
   ].map((language) => ({ code: language!.code, name: language!.nativeName }));
 
-  // Açılış ekranı reklamı (Rota paneli → /admin/reklam). Sahibin önizlemesinde
-  // ve tasarım maketinde reklam gösterilmez: hem gösterim sayacını şişirir hem
-  // de işletme kendi menüsünü düzenlerken her seferinde reklam beklerdi.
-  const ad = isOwnerViewing || isDesignPreview ? null : await pickAdForVenue(venue.id);
+  // ── Açılış ekranı reklamı (Rota paneli → /admin/reklam) ─────────────────
+  //
+  // Reklam YALNIZ tasarım maketinde gizlenir: stüdyodaki iframe'de her
+  // kaydırıcı oynatışında reklam beklemek işkence olurdu.
+  //
+  // Sahip için reklam GİZLENMİYOR, yalnız SAYILMIYOR. İlk sürümde sahibe de
+  // gizleniyordu ve bu, ajans modunda reklamın hiç çalışmaması demekti:
+  // işletmeleri Rota Menü açtığı için bütün org'ların sahibi aynı yönetici
+  // hesabı; yani reklamı deneyecek tek kişi her menüde "sahip" sayılıyor ve
+  // hiçbir zaman reklam göremiyordu. Ölçümü kapatmak sayaçları temiz tutmaya
+  // yetiyor (bkz. GuestAd.measure).
+  const pickedAd = isDesignPreview ? null : await pickAdForVenue(venue.id);
+  const ad = pickedAd ? { ...pickedAd, measure: !isOwnerViewing } : null;
 
   return (
     <GuestMenu
