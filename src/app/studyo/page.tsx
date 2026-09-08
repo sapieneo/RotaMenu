@@ -9,7 +9,10 @@ type Phase =
   | { name: 'hazir'; orgId: string; venueId: string }
   | { name: 'yukleniyor'; orgId: string; venueId: string }
   | { name: 'cikariliyor'; orgId: string; venueId: string }
-  | { name: 'hata'; message: string; orgId?: string; venueId?: string };
+  | { name: 'hata'; message: string; orgId?: string; venueId?: string }
+  // Ajans modunda hesapları Rota Menü açar; kendi kendine kayıt yok. Üyeliği
+  // olmayan biri buraya geldiğinde bu bir hata değil — kapalı ekranı görür.
+  | { name: 'kapali' };
 
 const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -66,6 +69,11 @@ export default function StudyoPage() {
           body: JSON.stringify(requestedVenue ? { venueId: requestedVenue } : {}),
         });
         const body = await res.json();
+        // Üyeliği olmayan ziyaretçi: hata değil, kapalı kapı.
+        if (res.status === 403 && body?.code === 'kayit_kapali') {
+          setPhase({ name: 'kapali' });
+          return;
+        }
         if (!res.ok) throw new Error(body.error ?? 'Hazırlık başarısız.');
         // Anonim mi? Kalıcılaştırma çağrısı için uyarı bandı göster.
         const { data: userData } = await supabase.auth.getUser();
@@ -162,6 +170,32 @@ export default function StudyoPage() {
   );
 
   const busy = phase.name === 'yukleniyor' || phase.name === 'cikariliyor';
+
+  // Yükleme arayüzünü hiç kurmadan çıkıyoruz: kapalı ekranda sürükle-bırak
+  // alanı, "menülerin" kartı ya da hesap kalıcılaştırma bandı görünmemeli.
+  if (phase.name === 'kapali') {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-6 py-12 text-center">
+        <p className="text-sm font-semibold text-brand-600">Rota Menü</p>
+        <h1 className="text-2xl font-bold">Bu alan müşterilerimize özel</h1>
+        <p className="text-stone-600">
+          Menü stüdyosuna yalnızca Rota Menü’nün açtığı işletmeler girebilir. İşletmeniz için
+          dijital menü istiyorsanız bize ulaşın, hesabınızı biz açalım.
+        </p>
+        <div className="mt-2 flex flex-col items-center gap-2">
+          <a
+            href="tel:+905549438855"
+            className="rounded-pill bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
+          >
+            0554 943 88 55
+          </a>
+          <a href="/" className="text-sm font-medium text-stone-500 underline-offset-4 hover:underline">
+            Ana sayfaya dön
+          </a>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 px-6 py-12">

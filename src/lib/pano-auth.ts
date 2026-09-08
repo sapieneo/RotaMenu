@@ -3,12 +3,18 @@
  *
  * Amaç: hesabı olmayan bir işletme sahibinin kendi panosunu (istatistik,
  * yayın durumu, QR) hesap oluşturmadan, yalnızca kendisine verilen basit bir
- * şifreyle görebilmesi. Süper-admin (`ADMIN_PASSWORD`, bkz. admin-auth.ts)
- * her zaman TÜM işletmelerin panosuna girebilir — bu modül onunla
- * karıştırılmamalı, admin kontrolü ayrıca `checkAdminPassword` ile yapılır.
+ * şifreyle görebilmesi. Süper-admin şifresi (`ADMIN_PASSWORD`, bkz.
+ * admin-auth.ts) burada ARTIK KABUL EDİLMİYOR: tek bir platform şifresi her
+ * işletmenin panosunu açıyordu ve o şifre her işletmenin giriş formunda
+ * denenebiliyordu. Admin panoya kendi panelinden geçer.
  *
  * Şifre veritabanında asla düz metin tutulmaz: tuzlu scrypt hash
- * (`salt:hash`, hex) olarak saklanır (bkz. venues.pano_password_hash).
+ * (`salt:hash`, hex) olarak `venue_pano_secrets.password_hash` içinde
+ * saklanır — o tabloda RLS açık ve hiç politika yok, yalnız service_role
+ * okuyabiliyor. Eskiden `venues.pano_password_hash` sütunundaydı; `venues`
+ * üzerinde anon rolüne tablo düzeyinde SELECT verildiği ve Postgres'te sütun
+ * düzeyinde REVOKE bunu geçersiz kılmadığı için hash anon anahtarla
+ * okunabiliyordu (canlıda denenip doğrulandı). Sütun artık düşürüldü.
  * Giriş başarılı olunca venue'ye özel, imzalı ve süreli bir httpOnly çerez
  * yazılır — imza anahtarı olarak SUPABASE_SERVICE_ROLE_KEY kullanılır
  * (zaten sunucuya özel, gizli bir değer; admin-auth.ts'nin ADMIN_PASSWORD'ü

@@ -1,17 +1,31 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
+import { isAdminSession } from '@/lib/admin-auth';
 
 export const runtime = 'nodejs';
 
 /**
  * POST /api/bootstrap
- * Oturumdaki kullanıcı (anonim dahil) için org + venue taslağını hazırlar.
- * İdempotent: mevcutsa yeniden oluşturmaz.
+ * Oturumdaki kullanıcının org + venue'sünü çözer. İdempotent.
  *
  * Provizyon yazımları SERVICE ROLE ile yapılır ve created_by açıkça
  * doğrulanmış kullanıcı id'sine set edilir (route kullanıcıyı getUser ile
- * doğrular). Böylece anonim ilk-kayıt, RLS+auth.uid() kırılganlığından bağımsız
- * ve güvenli şekilde çalışır.
+ * doğrular).
+ *
+ * AJANS MODU — YENİ KAYIT KAPALI:
+ * Bu ürün kendi kendine üye olunan bir SaaS değil; işletmeleri Rota Menü
+ * açıyor. Eskiden bu uç, /studyo'ya uğrayan HERKESE (anonim oturum dahil)
+ * yeni bir org + venue açıyordu. Sonuç: adresi bilen herkes sınırsız hesap
+ * yaratabiliyor, her hesapla AI kotası sıfırdan başlıyordu — veritabanında
+ * "İşletmem" adında 11 boş kayıt bu yüzden birikti.
+ *
+ * Artık yeni org/venue YALNIZCA imzalı admin çerezi varken açılır. Zaten
+ * üyeliği olan bir kullanıcı (müşteri dahil) eskisi gibi kendi işletmesine
+ * girer; hiçbir mevcut akış değişmez. Üyeliği olmayan yabancı ise
+ * 403 + code:'kayit_kapali' alır ve /studyo ona kapalı ekranı gösterir.
+ *
+ * Admin'in "Menü üret" akışı buradan geçmez (bkz. api/admin/venue/create),
+ * o yüzden bu kısıt ajans tarafını hiçbir noktada engellemiyor.
  */
 export async function POST(request: Request) {
   const supabase = createClient();
@@ -59,6 +73,18 @@ export async function POST(request: Request) {
     : { data: null };
 
   let orgId = (latestVenue?.org_id ?? memberOrgIds[0]) as string | undefined;
+
+  // Buradan sonrası YENİ kayıt açmak demek. Üyeliği olmayan ve admin de
+  // olmayan biri buraya düşüyorsa kapıyı burada kapatıyoruz.
+  if (!orgId && !isAdminSession()) {
+    return NextResponse.json(
+      {
+        error: 'Rota Menü hesapları yalnızca bizim tarafımızdan açılır.',
+        code: 'kayit_kapali',
+      },
+      { status: 403 }
+    );
+  }
 
   if (!orgId) {
     const { data: org, error: orgErr } = await admin

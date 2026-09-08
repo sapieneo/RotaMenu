@@ -20,14 +20,31 @@ export default async function AdsPage() {
   requireAdmin();
   const admin = createAdminClient();
 
-  const [{ data: ads }, { data: placements }, { data: venues }] = await Promise.all([
+  // İŞLETME LİSTESİ — admin panelindekiyle AYNI küme olmalı.
+  //
+  // Ham `venues` tablosunu okumak yanlıştı: /studyo'ya uğrayan herkes için
+  // "İşletmem" adında boş bir kayıt açılıyordu ve bunlar listeyi dolduruyordu
+  // (18 satırın 11'i böyleydi). Reklam verilecek yer bir MENÜ olduğuna göre
+  // ölçüt de menü olmalı — admin paneli de aynı ölçütü kullanıyor
+  // (`menus → venues!inner`). Tek fark: admin paneli menü başına satır
+  // gösterir (2 menüsü olan Amigos iki kez çıkar); burada reklam işletme
+  // düzeyinde yayınlandığı için işletme başına tek satır tutuluyor.
+  const [{ data: ads }, { data: placements }, { data: menuVenues }] = await Promise.all([
     admin.from('ads').select('*').order('created_at', { ascending: false }),
     admin.from('ad_placements').select('ad_id, venue_id'),
-    admin
-      .from('venues')
-      .select('id, name, slug, is_published')
-      .order('name'),
+    admin.from('menus').select('venue_id, venues!inner(id, name, slug, is_published)'),
   ]);
+
+  type VenueEmbed = { id: string; name: string; slug: string; is_published: boolean };
+  const venueById = new Map<string, VenueEmbed>();
+  for (const row of menuVenues ?? []) {
+    const embed = row.venues as unknown as VenueEmbed | VenueEmbed[] | null;
+    const venue = Array.isArray(embed) ? embed[0] : embed;
+    if (venue?.id) venueById.set(venue.id, venue);
+  }
+  const venues = Array.from(venueById.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, 'tr')
+  );
 
   // ── Ölçümler ────────────────────────────────────────────────────────────
   // Menü ziyareti = scan_events'teki 'menu_view'. Sayım burada, satır satır
