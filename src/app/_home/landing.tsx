@@ -107,8 +107,16 @@ function SectionHead({
   );
 }
 
-/** Birincil eylem — sayfada bölüm başına EN FAZLA bir tane. */
-function PrimaryCta({ children, href = '/studyo' }: { children: React.ReactNode; href?: string }) {
+/**
+ * Birincil eylem — sayfada bölüm başına EN FAZLA bir tane.
+ *
+ * AJANS MODU: varsayılan hedef ARTIK `/studyo` DEĞİL. `/studyo` self-servis
+ * kayda kapalı (bootstrap `kayit_kapali` döner) ve ziyaretçiyi "Bu alan
+ * müşterilerimize özel" duvarına çarptırıyordu — yani sayfanın en görünür
+ * düğmesi çıkmaz sokaktı. Hesapları biz açtığımız için birincil eylem artık
+ * "menünüzü biz kuralım" formuna iniyor.
+ */
+function PrimaryCta({ children, href = '#menunuzu-kuralim' }: { children: React.ReactNode; href?: string }) {
   return (
     <Link
       href={href}
@@ -144,7 +152,7 @@ function Hero() {
           {/* TEK birincil eylem. "Örnek menüyü gör" eskiden eşit ağırlıkta bir
               kutuydu ve birincil eylemle yarışıyordu; artık sessiz bir bağlantı. */}
           <div className="mt-lg flex flex-wrap items-center gap-md">
-            <PrimaryCta>Menüni oluştur</PrimaryCta>
+            <PrimaryCta>Menünüzü biz kuralım</PrimaryCta>
             <a
               href={`/m/${DEMO_SLUG}`}
               target="_blank"
@@ -326,7 +334,10 @@ function HowItWorks() {
           ))}
         </div>
 
-        <div className="mt-lg rounded-card border border-brand-500/30 bg-brand-50 p-lg dark:bg-brand-900/20">
+        <div
+          id="menunuzu-kuralim"
+          className="mt-lg scroll-mt-24 rounded-card border border-brand-500/30 bg-brand-50 p-lg dark:bg-brand-900/20"
+        >
           <h3 className="font-semibold text-content">Uğraşmak istemiyor musunuz?</h3>
           <p className="mt-xs max-w-prose text-footnote text-content-secondary">
             Numaranızı bırakın, sizi arayalım ve menünüzü <strong>biz kuralım</strong>. Ücretsiz.
@@ -493,7 +504,7 @@ function FinalCta() {
           akşam hazır olsun.
         </p>
         <div className="mt-lg flex justify-center">
-          <PrimaryCta>Menüni oluştur</PrimaryCta>
+          <PrimaryCta>Menünüzü biz kuralım</PrimaryCta>
         </div>
       </div>
     </section>

@@ -72,7 +72,43 @@ export async function POST(request: Request) {
           .maybeSingle()
     : { data: null };
 
-  let orgId = (latestVenue?.org_id ?? memberOrgIds[0]) as string | undefined;
+  // AJANS MODU — ADMIN KURTARMA YOLU.
+  //
+  // Sorun: `api/admin/venue/create` her müşteri org'unu `created_by: user.id`
+  // ile açıyor; tek üye, o an admin'in tarayıcısındaki Supabase kullanıcısı.
+  // O kullanıcı anonimse (studyo varsayılanı) çerez temizlenince, başka bir
+  // cihazdan girilince ya da ajansta İKİNCİ bir kişi çalışmaya başlayınca
+  // yukarıdaki `memberOrgIds` sorgusu boş dönüyor ve işletme fiilen
+  // düzenlenemez hale geliyordu (admin panelinde görünmeye devam ederek —
+  // service-role okuduğu için). Kurtarma yolu elle SQL'di.
+  //
+  // Çözüm: geçerli bir SÜPER-ADMIN çerezi varken belirli bir venue istendiyse
+  // üyelik aranmaz; venue service-role ile okunur ve mevcut kullanıcı o org'a
+  // 'owner' olarak eklenir. Böylece admin şifresini bilen herkes her işletmeyi
+  // düzenleyebilir ve üyelik kaydı kalıcılaşır (bir sonraki sefere normal
+  // yoldan bulunur). Admin çerezi imzalı ve süreli olduğu için bu bir yetki
+  // genişlemesi değil — admin zaten service-role ile aynı veriye erişiyor.
+  let adoptedVenue: { id: string; org_id: string; slug: string; name: string } | null = null;
+  if (!latestVenue && requestedVenueId && isAdminSession()) {
+    const { data: target } = await admin
+      .from('venues')
+      .select('id, org_id, slug, name')
+      .eq('id', requestedVenueId)
+      .maybeSingle();
+    if (target) {
+      await admin
+        .from('organization_members')
+        .upsert(
+          { org_id: target.org_id, user_id: user.id, role: 'owner' },
+          { onConflict: 'org_id,user_id' }
+        );
+      adoptedVenue = target as typeof adoptedVenue;
+    }
+  }
+
+  const effectiveVenue = latestVenue ?? adoptedVenue;
+
+  let orgId = (effectiveVenue?.org_id ?? memberOrgIds[0]) as string | undefined;
 
   // Buradan sonrası YENİ kayıt açmak demek. Üyeliği olmayan ve admin de
   // olmayan biri buraya düşüyorsa kapıyı burada kapatıyoruz.
@@ -103,8 +139,8 @@ export async function POST(request: Request) {
   }
 
   // Venue var mı?
-  const venue = latestVenue?.org_id === orgId
-    ? latestVenue
+  const venue = effectiveVenue?.org_id === orgId
+    ? effectiveVenue
     : (
         await admin
           .from('venues')

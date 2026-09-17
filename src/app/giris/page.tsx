@@ -21,7 +21,8 @@ export const metadata = {
  *
  * Şifre yok: Supabase `signInWithOtp` ile tek kullanımlık giriş bağlantısı
  * (magic link) gönderilir, `/auth/callback` oturumu kurar. `shouldCreateUser`
- * false — bu sayfa YENİ hesap açmaz, kayıt akışı `/studyo`'dadır.
+ * false — bu sayfa YENİ hesap açmaz. NOT: ajans modeline geçildiğinden
+ * `/studyo` da self-servis kayıt yapmıyor; hesapları Rota Menü açıyor.
  */
 export default async function LoginPage() {
   // Zaten giriş yapmış KAYITLI üye buraya düşerse formu göstermenin anlamı
@@ -56,11 +57,22 @@ export default async function LoginPage() {
 
       <LoginForm />
 
+      {/*
+        Ajans modeli: /studyo kendi kendine kayda KAPALI (bootstrap
+        `kayit_kapali` döner). Buradan oraya yönlendirmek kullanıcıyı
+        "Bu alan müşterilerimize özel" duvarına çarptırıyordu — çıkmaz
+        sokak. Onun yerine gerçek giriş noktasına yönlendiriyoruz.
+      */}
       <p className="text-sm text-stone-500">
-        Henüz menün yok mu?{' '}
-        <a href="/studyo" className="font-semibold text-brand-700 hover:underline">
-          Ücretsiz dene
+        Henüz menün yok mu? İşletmen için menüyü biz kuruyoruz —{' '}
+        <a href="tel:+905549438855" className="font-semibold text-brand-700 hover:underline">
+          0554 943 88 55
+        </a>{' '}
+        ya da{' '}
+        <a href="/" className="font-semibold text-brand-700 hover:underline">
+          numaranı bırak
         </a>
+        .
       </p>
     </main>
   );

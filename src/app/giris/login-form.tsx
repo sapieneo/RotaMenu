@@ -99,7 +99,9 @@ export function LoginForm() {
 function friendlyMessage(err: unknown): string {
   const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
   if (raw.includes('signups not allowed') || raw.includes('user not found')) {
-    return 'Bu e-posta ile kayıtlı bir hesap bulamadık. Adresi kontrol et ya da "Ücretsiz dene" ile başla.';
+    // Ajans modelinde self-servis kayıt yok; kullanıcıyı /studyo'ya
+    // göndermek çıkmaz sokak (bkz. giris/page.tsx notu).
+    return 'Bu e-posta ile kayıtlı bir hesap bulamadık. Adresi kontrol et ya da bizi ara: 0554 943 88 55.';
   }
   if (raw.includes('rate') || raw.includes('too many') || raw.includes('security purposes')) {
     return 'Çok sık denedin. Bir dakika bekleyip tekrar dene.';

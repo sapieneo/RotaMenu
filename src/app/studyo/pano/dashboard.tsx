@@ -107,8 +107,14 @@ export function Dashboard({ data }: { data: DashboardData }) {
         </a>
       )}
 
-      {/* Plan & kullanım */}
-      <PlanCard plan={data.plan} itemCount={data.itemCount} venueId={data.venueId} />
+      {/*
+        AJANS MODU: plan/kullanım kartı kaldırıldı. Tüm planlar artık birebir
+        aynı sınırsız limitlere sahip (bkz. lib/plans.ts), deneme süresi de
+        devre dışı — "Pro'ya yükselt", ürün kullanım çubuğu ve deneme sayacı
+        hem ajans operatörü hem müşteri için yanıltıcıydı. Faturalama kodu
+        (/studyo/plan, api/billing/*) yerinde duruyor; tekrar SaaS'a
+        dönülürse PlanCard git geçmişinden geri alınabilir.
+      */}
 
       {/* Analitik */}
       <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -240,92 +246,6 @@ function PhonePreview({ slug }: { slug: string }) {
         Değişiklik yapınca sayfayı yenile — burada da güncellenir.
       </p>
     </div>
-  );
-}
-
-/** Plan + kullanım kartı (Faz C freemium). */
-function PlanCard({ plan, itemCount, venueId }: { plan: PlanInfo; itemCount: number; venueId: string }) {
-  const isFree = plan.tier === 'free';
-  const limit = plan.itemLimit;
-  const atLimit = limit != null && itemCount >= limit;
-  const planHref = `/studyo/plan?venue=${encodeURIComponent(venueId)}`;
-
-  // Deneme bitmiş: yayın kilitli — en yüksek öncelikli uyarı.
-  if (plan.trial.state === 'expired') {
-    return (
-      <section className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-4">
-        <p className="text-sm font-bold text-red-800">Deneme süreniz doldu</p>
-        <p className="mt-1 text-sm text-red-700">
-          Menünüz ve tüm verileriniz duruyor, hiçbir şey silinmedi. Yeniden yayına almak için
-          aboneliğinizi başlatın.
-        </p>
-        <a
-          href={planHref}
-          className="mt-3 inline-block rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700"
-        >
-          Aboneliği başlat
-        </a>
-      </section>
-    );
-  }
-
-  // Deneme sürüyor: kalan gün sayacı. Son 3 günde tonu sertleştir.
-  if (plan.trial.state === 'active') {
-    const urgent = plan.trial.daysLeft <= 3;
-    return (
-      <section
-        className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
-          urgent ? 'border-amber-300 bg-amber-50' : 'border-stone-200 bg-white'
-        }`}
-      >
-        <div className="min-w-0 text-sm">
-          <span
-            className={`mr-2 rounded-full px-3 py-1 text-xs font-semibold ${
-              urgent ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'
-            }`}
-          >
-            DENEME
-          </span>
-          <span className={urgent ? 'font-semibold text-amber-900' : 'text-stone-600'}>
-            {plan.trial.daysLeft === 0
-              ? 'Bugün son gün'
-              : `Bitmesine ${plan.trial.daysLeft} gün kaldı`}
-          </span>
-          <span className="hidden text-stone-400 sm:inline"> · tüm özellikler açık</span>
-        </div>
-        <a href={planHref} className="text-sm font-semibold text-brand-700 hover:underline">
-          Aboneliği başlat
-        </a>
-      </section>
-    );
-  }
-
-  return (
-    <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-semibold ${
-            isFree ? 'bg-stone-100 text-stone-700' : 'bg-brand-600 text-white'
-          }`}
-        >
-          {plan.label}
-        </span>
-        <div className="min-w-0 text-sm">
-          <span className={atLimit ? 'font-semibold text-red-600' : 'text-stone-600'}>
-            {itemCount}{limit != null ? ` / ${limit} ürün` : ' ürün · sınırsız'}
-          </span>
-          <span className="hidden text-stone-400 sm:inline">
-            {isFree ? ' · 5 dile kadar çeviri' : ' · tüm diller ve görseller açık'}
-          </span>
-        </div>
-      </div>
-      <a
-        href={`/studyo/plan?venue=${encodeURIComponent(venueId)}`}
-        className="text-sm font-semibold text-brand-700 hover:underline"
-      >
-        {isFree ? 'Pro’ya yükselt' : 'Planı yönet'}
-      </a>
-    </section>
   );
 }
 
