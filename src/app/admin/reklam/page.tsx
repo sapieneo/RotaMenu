@@ -32,10 +32,16 @@ export default async function AdsPage() {
   const [{ data: ads }, { data: placements }, { data: menuVenues }] = await Promise.all([
     admin.from('ads').select('*').order('created_at', { ascending: false }),
     admin.from('ad_placements').select('ad_id, venue_id'),
-    admin.from('menus').select('venue_id, venues!inner(id, name, slug, is_published)'),
+    admin.from('menus').select('venue_id, venues!inner(id, name, slug, is_published, business_type)'),
   ]);
 
-  type VenueEmbed = { id: string; name: string; slug: string; is_published: boolean };
+  type VenueEmbed = {
+    id: string;
+    name: string;
+    slug: string;
+    is_published: boolean;
+    business_type: string | null;
+  };
   const venueById = new Map<string, VenueEmbed>();
   for (const row of menuVenues ?? []) {
     const embed = row.venues as unknown as VenueEmbed | VenueEmbed[] | null;
@@ -94,6 +100,7 @@ export default async function AdsPage() {
     durationSeconds: a.duration_seconds as number,
     clickUrl: (a.click_url as string | null) ?? null,
     allVenues: Boolean(a.all_venues),
+    targetCategories: (a.target_categories as string[] | null) ?? [],
     startsOn: (a.starts_on as string | null) ?? null,
     endsOn: (a.ends_on as string | null) ?? null,
     isActive: Boolean(a.is_active),
@@ -108,6 +115,7 @@ export default async function AdsPage() {
     name: v.name as string,
     slug: v.slug as string,
     isPublished: Boolean(v.is_published),
+    businessType: v.business_type ?? null,
   }));
 
   const venueStats: VenueStat[] = venueOptions

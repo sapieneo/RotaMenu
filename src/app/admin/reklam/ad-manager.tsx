@@ -1,8 +1,16 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { businessTypeLabel } from '@/lib/business-types';
+import { CategoryPicker } from './category-picker';
 
-export type VenueOption = { id: string; name: string; slug: string; isPublished: boolean };
+export type VenueOption = {
+  id: string;
+  name: string;
+  slug: string;
+  isPublished: boolean;
+  businessType: string | null;
+};
 export type VenueStat = VenueOption & { views30: number; views7: number };
 
 export type AdRow = {
@@ -13,6 +21,7 @@ export type AdRow = {
   durationSeconds: number;
   clickUrl: string | null;
   allVenues: boolean;
+  targetCategories: string[];
   startsOn: string | null;
   endsOn: string | null;
   isActive: boolean;
@@ -37,13 +46,24 @@ export function AdManager({
   const [ads, setAds] = useState<AdRow[]>(initialAds);
   const [preview, setPreview] = useState<AdRow | null>(null);
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const v of venues) {
+      if (v.businessType) counts[v.businessType] = (counts[v.businessType] ?? 0) + 1;
+    }
+    return counts;
+  }, [venues]);
+
   function replaceAd(next: AdRow) {
     setAds((list) => list.map((a) => (a.id === next.id ? next : a)));
   }
 
   return (
     <div className="space-y-8">
-      <NewAdForm onCreated={(ad) => setAds((list) => [ad, ...list])} />
+      <NewAdForm
+        categoryCounts={categoryCounts}
+        onCreated={(ad) => setAds((list) => [ad, ...list])}
+      />
 
       <section>
         <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-stone-400">
@@ -60,6 +80,7 @@ export function AdManager({
                 key={ad.id}
                 ad={ad}
                 venues={venues}
+                categoryCounts={categoryCounts}
                 onChange={replaceAd}
                 onDeleted={() => setAds((list) => list.filter((a) => a.id !== ad.id))}
                 onPreview={() => setPreview(ad)}
@@ -78,12 +99,19 @@ export function AdManager({
 
 /* ────────────────────────────────────────────────────────────────────────── */
 
-function NewAdForm({ onCreated }: { onCreated: (ad: AdRow) => void }) {
+function NewAdForm({
+  categoryCounts,
+  onCreated,
+}: {
+  categoryCounts: Record<string, number>;
+  onCreated: (ad: AdRow) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [duration, setDuration] = useState(5);
   const [clickUrl, setClickUrl] = useState('');
   const [allVenues, setAllVenues] = useState(false);
+  const [targetCategories, setTargetCategories] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +132,7 @@ function NewAdForm({ onCreated }: { onCreated: (ad: AdRow) => void }) {
       form.set('durationSeconds', String(duration));
       form.set('clickUrl', clickUrl.trim());
       form.set('allVenues', String(allVenues));
+      form.set('targetCategories', allVenues ? '' : targetCategories.join(','));
       const res = await fetch('/api/admin/ads', { method: 'POST', body: form });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? 'Yüklenemedi.');
@@ -116,6 +145,7 @@ function NewAdForm({ onCreated }: { onCreated: (ad: AdRow) => void }) {
         durationSeconds: a.duration_seconds,
         clickUrl: a.click_url ?? null,
         allVenues: Boolean(a.all_venues),
+        targetCategories: a.target_categories ?? [],
         startsOn: a.starts_on ?? null,
         endsOn: a.ends_on ?? null,
         isActive: Boolean(a.is_active),
@@ -128,6 +158,7 @@ function NewAdForm({ onCreated }: { onCreated: (ad: AdRow) => void }) {
       setClickUrl('');
       setFile(null);
       setAllVenues(false);
+      setTargetCategories([]);
       setDuration(5);
       setOpen(false);
     } catch (e) {
@@ -238,10 +269,18 @@ function NewAdForm({ onCreated }: { onCreated: (ad: AdRow) => void }) {
             <span>
               <span className="font-medium text-stone-800">Tüm menülerde göster</span>
               <span className="block text-xs text-stone-500">
-                Kapalıysa aşağıdan tek tek menü seçersin.
+                Kapalıysa kategori seçebilir, eklendikten sonra tek tek menü de ekleyebilirsin.
               </span>
             </span>
           </label>
+
+          {!allVenues && (
+            <CategoryPicker
+              selected={targetCategories}
+              counts={categoryCounts}
+              onChange={setTargetCategories}
+            />
+          )}
         </div>
       </div>
 
@@ -273,12 +312,14 @@ function NewAdForm({ onCreated }: { onCreated: (ad: AdRow) => void }) {
 function AdCard({
   ad,
   venues,
+  categoryCounts,
   onChange,
   onDeleted,
   onPreview,
 }: {
   ad: AdRow;
   venues: VenueOption[];
+  categoryCounts: Record<string, number>;
   onChange: (ad: AdRow) => void;
   onDeleted: () => void;
   onPreview: () => void;
@@ -302,6 +343,7 @@ function AdCard({
           durationSeconds: next.durationSeconds,
           clickUrl: next.clickUrl,
           allVenues: next.allVenues,
+          targetCategories: next.targetCategories,
           isActive: next.isActive,
           weight: next.weight,
           startsOn: next.startsOn,
@@ -338,11 +380,21 @@ function AdCard({
     }
   }
 
+  const byCategory = (v: VenueOption) =>
+    Boolean(v.businessType && draft.targetCategories.includes(v.businessType));
+  // Kategoriden gelenler + tek tek seçilenler (aynı menü bir kez sayılır).
+  const reach = venues.filter((v) => byCategory(v) || draft.venueIds.includes(v.id)).length;
+  const categoryNames = draft.targetCategories
+    .map((id) => businessTypeLabel(id) ?? id)
+    .join(', ');
+
   const targetLabel = draft.allVenues
     ? 'Tüm menüler'
-    : draft.venueIds.length === 0
-      ? 'Menü seçilmedi'
-      : `${draft.venueIds.length} menü`;
+    : categoryNames
+      ? `${categoryNames} · ${reach} menü`
+      : reach === 0
+        ? 'Menü seçilmedi'
+        : `${reach} menü`;
 
   const ctr = draft.impressions > 0 ? Math.round((draft.clicks / draft.impressions) * 1000) / 10 : null;
 
@@ -492,30 +544,47 @@ function AdCard({
             </label>
 
             {!draft.allVenues && (
+              <div className="mt-3">
+                <CategoryPicker
+                  selected={draft.targetCategories}
+                  counts={categoryCounts}
+                  onChange={(next) => setDraft({ ...draft, targetCategories: next })}
+                />
+                <p className="mt-3 text-xs font-medium text-stone-600">Ayrıca tek tek menü ekle</p>
+              </div>
+            )}
+
+            {!draft.allVenues && (
               <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-stone-200 bg-white">
                 {venues.length === 0 ? (
                   <p className="p-3 text-xs text-stone-500">İşletme yok.</p>
                 ) : (
                   <ul className="divide-y divide-stone-100">
                     {venues.map((v) => {
-                      const on = draft.venueIds.includes(v.id);
+                      const picked = draft.venueIds.includes(v.id);
+                      const viaCategory = byCategory(v);
+                      const on = picked || viaCategory;
                       return (
                         <li key={v.id}>
                           <label className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-stone-50">
                             <input
                               type="checkbox"
                               checked={on}
+                              disabled={viaCategory}
                               onChange={() =>
                                 setDraft({
                                   ...draft,
-                                  venueIds: on
+                                  venueIds: picked
                                     ? draft.venueIds.filter((id) => id !== v.id)
                                     : [...draft.venueIds, v.id],
                                 })
                               }
                             />
                             <span className="min-w-0 flex-1 truncate text-stone-800">{v.name}</span>
-                            <span className="shrink-0 text-[11px] text-stone-400">/{v.slug}</span>
+                            <span className="shrink-0 text-[11px] text-stone-400">
+                              {businessTypeLabel(v.businessType) ?? 'kategorisiz'}
+                              {viaCategory && ' · kategoriden'}
+                            </span>
                             {!v.isPublished && (
                               <span className="shrink-0 rounded bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-500">
                                 yayında değil
@@ -690,6 +759,11 @@ function VenueTraffic({ stats }: { stats: VenueStat[] }) {
                     >
                       {s.name}
                     </a>
+                    {s.businessType && (
+                      <span className="ml-2 text-[11px] text-stone-400">
+                        {businessTypeLabel(s.businessType)}
+                      </span>
+                    )}
                     {!s.isPublished && (
                       <span className="ml-2 rounded bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-500">
                         yayında değil

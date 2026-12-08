@@ -102,7 +102,7 @@ export async function POST(request: Request) {
           { org_id: target.org_id, user_id: user.id, role: 'owner' },
           { onConflict: 'org_id,user_id' }
         );
-      adoptedVenue = target as typeof adoptedVenue;
+      adoptedVenue = target;
     }
   }
 

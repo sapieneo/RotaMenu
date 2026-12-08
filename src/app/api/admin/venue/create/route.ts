@@ -2,11 +2,15 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { isAdminSession } from '@/lib/admin-auth';
+import { BUSINESS_TYPE_IDS } from '@/lib/business-types';
 
 export const runtime = 'nodejs';
 
 const bodySchema = z.object({
   name: z.string().trim().min(2, 'İşletme adı en az 2 karakter olmalı.').max(120),
+  businessType: z.enum(BUSINESS_TYPE_IDS, {
+    errorMap: () => ({ message: 'İşletme kategorisi seçin.' }),
+  }),
 });
 
 /**
@@ -59,7 +63,7 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-  const name = parsed.data.name;
+  const { name, businessType } = parsed.data;
 
   const admin = createAdminClient();
 
@@ -84,7 +88,7 @@ export async function POST(request: NextRequest) {
     const slug = attempt === 0 ? base : `${base}-${randomSuffix()}`;
     const { data, error } = await admin
       .from('venues')
-      .insert({ org_id: org.id, slug, name })
+      .insert({ org_id: org.id, slug, name, business_type: businessType })
       .select('id, slug')
       .single();
     if (data) venue = data;

@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/admin-auth';
 import { createAdminClient } from '@/lib/supabase/server';
 import { planLimits, normalizePlan, resolvePlanContext } from '@/lib/plans';
 import { Icon } from '@/components/ui/icon';
+import { businessTypeLabel } from '@/lib/business-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export default async function AdminVenuePage({ params }: { params: { id: string 
 
   const { data: venue } = await admin
     .from('venues')
-    .select('id, org_id, name, slug, is_published, is_suspended, published_at, created_at')
+    .select('id, org_id, name, slug, is_published, is_suspended, published_at, created_at, business_type')
     .eq('id', params.id)
     .maybeSingle();
   if (!venue) notFound();
@@ -149,6 +150,7 @@ export default async function AdminVenuePage({ params }: { params: { id: string 
 
       <section className="mt-lg rounded-card border border-line bg-surface-raised p-md text-footnote">
         <dl className="grid grid-cols-1 gap-xs sm:grid-cols-2">
+          <Row label="Kategori" value={businessTypeLabel(venue.business_type) ?? '—'} />
           <Row label="Menü adresi" value={venue.slug ? `/m/${venue.slug}` : '—'} />
           <Row label="Telefon" value={(org?.contact_phone as string | null) ?? '—'} />
           <Row

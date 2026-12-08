@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import { Pressable } from '@/components/ui/pressable';
 import { Icon } from '@/components/ui/icon';
 import { RowMenu } from './row-actions';
+import { CategorySelect } from './category-select';
+import { businessTypeLabel } from '@/lib/business-types';
 
 export type AdminVenueRow = {
   menuId: string;
@@ -11,6 +13,7 @@ export type AdminVenueRow = {
   venueId: string | null;
   venueName: string;
   slug: string | null;
+  businessType: string | null;
   ownerEmail: string | null;
   contactPhone: string | null;
   planLabel: string;
@@ -55,7 +58,14 @@ export function VenueList({ rows }: { rows: AdminVenueRow[] }) {
       if (filter === 'idle' && r.itemCount > 0) return false;
       if (filter === 'trial' && !(r.trialDaysLeft !== null && r.trialDaysLeft <= 7)) return false;
       if (!needle) return true;
-      return [r.menuName, r.venueName, r.slug, r.ownerEmail, r.contactPhone]
+      return [
+        r.menuName,
+        r.venueName,
+        r.slug,
+        r.ownerEmail,
+        r.contactPhone,
+        businessTypeLabel(r.businessType),
+      ]
         .filter(Boolean)
         .some((v) => v!.toLocaleLowerCase('tr').includes(needle));
     });
@@ -69,7 +79,7 @@ export function VenueList({ rows }: { rows: AdminVenueRow[] }) {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="İşletme, e-posta, telefon veya menü adresi ara"
+            placeholder="İşletme, kategori, e-posta, telefon veya menü adresi ara"
             aria-label="İşletme ara"
             className="min-h-touch w-full bg-transparent text-footnote text-content outline-none placeholder:text-content-muted"
           />
@@ -113,11 +123,11 @@ export function VenueList({ rows }: { rows: AdminVenueRow[] }) {
         {shown.map((r) => (
           <div
             key={r.menuId}
-            className={`flex items-center gap-md rounded-card border border-line bg-surface-raised p-md ${
+            className={`flex flex-wrap items-center gap-md rounded-card border border-line bg-surface-raised p-md ${
               r.itemCount === 0 ? 'opacity-70' : ''
             }`}
           >
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[14rem] flex-1">
               <div className="flex flex-wrap items-center gap-sm">
                 <span className="font-semibold text-content">
                   {r.venueName || r.menuName || 'İsimsiz işletme'}
@@ -149,6 +159,11 @@ export function VenueList({ rows }: { rows: AdminVenueRow[] }) {
 
             {r.venueId && (
               <>
+                <CategorySelect
+                  venueId={r.venueId}
+                  venueName={r.venueName || r.menuName || 'İşletme'}
+                  value={r.businessType}
+                />
                 <a
                   href={`/studyo/pano?venue=${r.venueId}`}
                   target="_blank"

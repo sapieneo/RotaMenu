@@ -24,6 +24,7 @@ type VenueEmbed = {
   is_published: boolean;
   org_id: string;
   is_suspended: boolean;
+  business_type: string | null;
   organizations: OrganizationEmbed | OrganizationEmbed[] | null;
 };
 
@@ -54,7 +55,7 @@ export default async function AdminPanelPage() {
   const { data: menuData, error: menuError } = await admin
     .from('menus')
     .select(
-      'id, name, is_active, created_at, updated_at, venue_id, venues!inner(id, name, slug, is_published, org_id, is_suspended, organizations!inner(name, plan, created_by, contact_phone, trial_ends_at))'
+      'id, name, is_active, created_at, updated_at, venue_id, venues!inner(id, name, slug, is_published, org_id, is_suspended, business_type, organizations!inner(name, plan, created_by, contact_phone, trial_ends_at))'
     )
     .order('created_at', { ascending: false });
 
@@ -134,6 +135,7 @@ export default async function AdminPanelPage() {
       venueId: venue?.id ?? null,
       venueName: venue?.name || organization?.name || '',
       slug: venue?.slug ?? null,
+      businessType: venue?.business_type ?? null,
       ownerEmail: organization?.created_by
         ? emailById.get(organization.created_by) ?? null
         : null,

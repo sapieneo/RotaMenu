@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/server';
 import { isAdminSession } from '@/lib/admin-auth';
+import { BUSINESS_TYPE_IDS } from '@/lib/business-types';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -38,12 +39,15 @@ function guard() {
   return null;
 }
 
+const categoriesSchema = z.array(z.enum(BUSINESS_TYPE_IDS)).max(BUSINESS_TYPE_IDS.length);
+
 const patchSchema = z.object({
   id: z.string().uuid(),
   name: z.string().trim().min(1).max(120).optional(),
   durationSeconds: z.number().int().min(2).max(30).optional(),
   clickUrl: z.string().trim().max(500).nullish(),
   allVenues: z.boolean().optional(),
+  targetCategories: categoriesSchema.optional(),
   isActive: z.boolean().optional(),
   weight: z.number().int().min(1).max(10).optional(),
   startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -92,6 +96,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Süre 2 ile 30 saniye arasında olmalı.' }, { status: 400 });
   }
 
+  const categories = categoriesSchema.safeParse(
+    String(form.get('targetCategories') ?? '').split(',').filter(Boolean)
+  );
+  if (!categories.success) {
+    return NextResponse.json({ error: 'Geçersiz kategori.' }, { status: 400 });
+  }
+
   const admin = createAdminClient();
   const path = `${crypto.randomUUID()}.${EXT[file.type]}`;
   const { error: upErr } = await admin.storage
@@ -114,6 +125,7 @@ export async function POST(request: NextRequest) {
       duration_seconds: duration,
       click_url: safeClickUrl(String(form.get('clickUrl') ?? '')),
       all_venues: String(form.get('allVenues') ?? '') === 'true',
+      target_categories: categories.data,
       is_active: true,
     })
     .select('*')
@@ -145,6 +157,7 @@ export async function PATCH(request: NextRequest) {
   if (b.durationSeconds !== undefined) patch.duration_seconds = b.durationSeconds;
   if (b.clickUrl !== undefined) patch.click_url = safeClickUrl(b.clickUrl);
   if (b.allVenues !== undefined) patch.all_venues = b.allVenues;
+  if (b.targetCategories !== undefined) patch.target_categories = b.targetCategories;
   if (b.isActive !== undefined) patch.is_active = b.isActive;
   if (b.weight !== undefined) patch.weight = b.weight;
   if (b.startsOn !== undefined) patch.starts_on = b.startsOn || null;

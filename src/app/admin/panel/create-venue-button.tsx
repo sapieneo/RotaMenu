@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Sheet } from '@/components/ui/sheet';
 import { Pressable } from '@/components/ui/pressable';
 import { Icon } from '@/components/ui/icon';
+import { BUSINESS_TYPES } from '@/lib/business-types';
 
 /**
  * AJANS MODU — "Menü üret".
@@ -25,6 +26,7 @@ import { Icon } from '@/components/ui/icon';
 export function CreateVenueButton() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
+  const [businessType, setBusinessType] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +34,10 @@ export function CreateVenueButton() {
     const trimmed = name.trim();
     if (trimmed.length < 2) {
       setError('İşletme adı en az 2 karakter olmalı.');
+      return;
+    }
+    if (!businessType) {
+      setError('İşletme kategorisi seçin.');
       return;
     }
     setBusy(true);
@@ -48,7 +54,7 @@ export function CreateVenueButton() {
       const res = await fetch('/api/admin/venue/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: trimmed }),
+        body: JSON.stringify({ name: trimmed, businessType }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? 'İşletme oluşturulamadı.');
@@ -106,6 +112,27 @@ export function CreateVenueButton() {
           />
         </label>
 
+        <label className="mt-md block">
+          <span className="mb-xs block text-footnote font-medium text-content-secondary">
+            Kategori
+          </span>
+          <select
+            value={businessType}
+            onChange={(e) => {
+              setBusinessType(e.target.value);
+              if (error) setError(null);
+            }}
+            className="min-h-touch w-full rounded-card border border-line-strong bg-surface px-md text-footnote text-content outline-none focus:border-brand-500"
+          >
+            <option value="">Kategori seç…</option>
+            {BUSINESS_TYPES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
         {error && <p className="mt-sm text-caption font-medium text-red-600">{error}</p>}
 
         <div className="mt-md flex justify-end gap-sm">
@@ -121,7 +148,7 @@ export function CreateVenueButton() {
           </Pressable>
           <Pressable
             onClick={() => void create()}
-            disabled={busy || name.trim().length < 2}
+            disabled={busy || name.trim().length < 2 || !businessType}
             className="min-h-touch rounded-pill bg-brand-600 px-md text-footnote font-semibold text-white transition hover:bg-brand-700 disabled:opacity-50"
           >
             {busy ? 'Oluşturuluyor…' : 'Oluştur ve menü yükle'}

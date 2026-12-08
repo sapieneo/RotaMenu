@@ -34,24 +34,29 @@ export async function pickAdForVenue(venueId: string): Promise<GuestAd | null> {
   const admin = createAdminClient();
   const today = new Date().toISOString().slice(0, 10);
 
-  // Bu menüye özel yerleşimler
-  const { data: placements } = await admin
-    .from('ad_placements')
-    .select('ad_id')
-    .eq('venue_id', venueId);
+  // Bu menüye özel yerleşimler + işletmenin kategorisi
+  const [{ data: placements }, { data: venue }] = await Promise.all([
+    admin.from('ad_placements').select('ad_id').eq('venue_id', venueId),
+    admin.from('venues').select('business_type').eq('id', venueId).maybeSingle(),
+  ]);
   const targetedIds = (placements ?? []).map((p) => p.ad_id as string);
+  const businessType = (venue?.business_type as string | null | undefined) ?? null;
 
-  const base = admin
+  // "Tüm menüler" işaretli olanlar + bu menüye özel atananlar + kategorisini
+  // hedefleyenler. Biçim denetimi: değer PostgREST filtre metnine giriyor.
+  const targets = ['all_venues.eq.true'];
+  if (targetedIds.length) targets.push(`id.in.(${targetedIds.join(',')})`);
+  if (businessType && /^[a-z_]+$/.test(businessType)) {
+    targets.push(`target_categories.cs.{${businessType}}`);
+  }
+
+  const { data: rows } = await admin
     .from('ads')
     .select('id, media_url, media_type, duration_seconds, click_url, weight')
     .eq('is_active', true)
     .or(`starts_on.is.null,starts_on.lte.${today}`)
-    .or(`ends_on.is.null,ends_on.gte.${today}`);
-
-  // "Tüm menüler" işaretli olanlar + bu menüye özel atananlar.
-  const { data: rows } = targetedIds.length
-    ? await base.or(`all_venues.eq.true,id.in.(${targetedIds.join(',')})`)
-    : await base.eq('all_venues', true);
+    .or(`ends_on.is.null,ends_on.gte.${today}`)
+    .or(targets.join(','));
 
   const candidates = (rows ?? []) as AdRow[];
   if (candidates.length === 0) return null;
