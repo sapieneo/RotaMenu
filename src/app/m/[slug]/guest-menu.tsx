@@ -7,6 +7,8 @@ import { DIETARY } from '@/lib/dietary';
 import { formatPrice } from '@/lib/currency';
 import { customFontFaceCss, EASY_MENU_DESIGN, hexToRgba, menuBackgroundStyle, normalizeMenuDesign, type MenuDesignSettings } from '@/lib/themes';
 import { TextMenu } from './text-menu';
+import { ALLERGEN_ORDER, ALLERGENS_BY_LOCALE, DIETARY_BY_LOCALE, UI_BY_LOCALE } from '@/lib/guest-ui-translations';
+import { localizeVenueText, type VenueTextTranslations } from '@/lib/venue-text';
 import { Sheet } from '@/components/ui/sheet';
 import { Pressable } from '@/components/ui/pressable';
 
@@ -82,6 +84,8 @@ type UiStrings = {
   easyMenu: string;
   detailedMenu: string;
   allergenFilterActive: string;
+  closed: string;
+  details: string;
 };
 
 const UI_TR: UiStrings = {
@@ -145,6 +149,8 @@ const UI_TR: UiStrings = {
   easyMenu: 'Kolay menü',
   detailedMenu: 'Detaylı menü',
   allergenFilterActive: 'Alerjen filtresi açık: bazı ürünler gizli.',
+  closed: 'Kapalı',
+  details: 'Detaylar',
 };
 
 const UI_EN: UiStrings = {
@@ -208,18 +214,34 @@ const UI_EN: UiStrings = {
   easyMenu: 'Easy menu',
   detailedMenu: 'Full menu',
   allergenFilterActive: 'Allergen filter is on: some items are hidden.',
+  closed: 'Closed',
+  details: 'Details',
 };
 
-/** Türkçe dışındaki her dil İngilizce arayüze düşer. */
+/** Çevirisi olmayan dil İngilizce arayüze düşer. */
 function uiStrings(locale: string): UiStrings {
-  return locale === 'tr' ? UI_TR : UI_EN;
+  if (locale === 'tr') return UI_TR;
+  const x = UI_BY_LOCALE[locale];
+  if (!x) return UI_EN;
+  const fill = (s: string, values: Record<string, string | number>) =>
+    s.replace(/\{(\w)\}/g, (_, key: string) => String(values[key] ?? ''));
+  return {
+    ...UI_EN,
+    ...x,
+    itemsAndCategories: (i, c) => fill(x.itemsAndCategories, { i, c }),
+    itemCount: (i) => fill(x.itemCount, { i }),
+    searchPlaceholder: (m) => fill(x.searchPlaceholder, { m }),
+    noSearchResults: (q) => fill(x.noSearchResults, { q }),
+  };
 }
 
 /** Alerjen adı — seçili dile göre. */
 function allergenLabel(code: string, locale: string): string {
   const a = (ALLERGENS as Record<string, { tr: string; en: string } | undefined>)[code];
   if (!a) return code;
-  return locale === 'tr' ? a.tr : a.en;
+  if (locale === 'tr') return a.tr;
+  const at = (ALLERGEN_ORDER as readonly string[]).indexOf(code);
+  return ALLERGENS_BY_LOCALE[locale]?.split('|')[at] ?? a.en;
 }
 
 export type GuestItem = {
@@ -265,7 +287,7 @@ export type GuestCategory = {
  */
 export type GuestHours = {
   today: { range: string | null; closed: boolean; openNow: boolean | null } | null;
-  week: { name: string; text: string; closed: boolean }[];
+  week: { day: number; name: string; text: string; closed: boolean }[];
   /** Yapısal saat girilmemişse eski serbest metin ("Her gün 12:00–24:00"). */
   fallback: string | null;
 };
@@ -281,6 +303,8 @@ export type GuestAd = {
   clickUrl: string | null;
   headline: string | null;
   tickerText: string | null;
+  headlineX: number;
+  headlineY: number;
   /**
    * Gösterim/tıklama sayaca yazılsın mı?
    *
@@ -319,6 +343,8 @@ export type GuestVenue = {
   hours: GuestHours | null;
   /** Mekan fotoğrafları galerisi (B7). Boşsa galeri düğmesi çıkmaz. */
   photos: GuestPhoto[];
+  /** Tanıtım, saat yazısı, duyuru gibi işletme metinlerinin çevirileri. */
+  textTranslations?: VenueTextTranslations;
 };
 
 export type GuestAnnouncement = {
@@ -1046,7 +1072,37 @@ export function GuestMenu({
 
   const [design, setDesign] = useState<MenuDesignSettings>(initialVenue.design);
   const [logoUrl, setLogoUrl] = useState<string | null>(initialVenue.logoUrl);
-  const venue = useMemo(() => ({ ...initialVenue, design, logoUrl }), [initialVenue, design, logoUrl]);
+  // İşletmenin kendi yazıları ve gün adları da seçili dile çevrilir.
+  const venue = useMemo(() => {
+    const base = { ...initialVenue, design, logoUrl };
+    const tr = initialVenue.textTranslations ?? {};
+    const text = <T extends string | null>(field: Parameters<typeof localizeVenueText>[2], value: T) =>
+      localizeVenueText(tr, locale, field, value) as T;
+    const dayName = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' });
+    const closed = uiStrings(locale).closed;
+    return {
+      ...base,
+      description: text('description', base.description),
+      story: text('story', base.story),
+      openingHours: text('opening_hours', base.openingHours),
+      hours: base.hours && {
+        ...base.hours,
+        fallback: text('opening_hours', base.hours.fallback),
+        week: base.hours.week.map((row) => ({
+          ...row,
+          // 1 Ocak 2024 Pazartesi: gün numarası doğrudan ayın günü olur.
+          name: dayName.format(new Date(Date.UTC(2024, 0, row.day))),
+          text: row.closed ? closed : row.text,
+        })),
+      },
+      announcement: base.announcement && {
+        ...base.announcement,
+        title: text('announcement_title', base.announcement.title),
+        body: text('announcement_body', base.announcement.body),
+        buttonText: text('announcement_button_text', base.announcement.buttonText),
+      },
+    };
+  }, [initialVenue, design, logoUrl, locale]);
   const [categories, setCategories] = useState<GuestCategory[]>(initialCategories);
 
   // Seçili dile çevrilmiş kategoriler — dil değişince yalnızca bu memo
@@ -1246,8 +1302,8 @@ export function GuestMenu({
   /**
    * Açılış (splash) ekranı — referanstaki gibi menü yüklenirken tam ekran
    * marka kartı. Sıra şudur: splash (~2,2 sn) → kapanır → karşılama popup'ı.
-   * İkisi TEK bir "giriş" olarak sayılır ve oturum başına bir kez gösterilir;
-   * misafir menüde gezinip geri dönünce tekrar karşılaşmaz.
+   * Reklam varsa splash HER sayfa yüklemesinde (yenileme dahil) gösterilir.
+   * Reklamsız marka açılışı ve karşılama popup'ı ise oturum başına bir kez.
    */
   // İlk HTML karesinde de splash görünür olmalı. `hidden` ile başlatılırsa
   // useEffect tarayıcıda çalışana kadar menü bir an görünür, ardından splash
@@ -1255,14 +1311,16 @@ export function GuestMenu({
   const [splash, setSplash] = useState<'hidden' | 'visible' | 'fading'>('visible');
   useEffect(() => {
     const key = `ros:intro-seen:${venue.name}`;
+    let seen = false;
     try {
-      if (window.sessionStorage.getItem(key)) {
-        setSplash('hidden');
-        return;
-      }
+      seen = Boolean(window.sessionStorage.getItem(key));
       window.sessionStorage.setItem(key, '1');
     } catch {
       /* gizlilik modunda sessionStorage kapalıysa yine göster, sorun değil */
+    }
+    if (seen && !ad) {
+      setSplash('hidden');
+      return;
     }
     // Reklam varsa süreyi REKLAM belirler (Rota panelinden ayarlanan saniye);
     // yoksa eski marka açılışının 3,2 sn + 0,8 sn kaybolma ritmi korunur.
@@ -1270,7 +1328,7 @@ export function GuestMenu({
     const fade = window.setTimeout(() => setSplash('fading'), holdMs);
     const done = window.setTimeout(() => {
       setSplash('hidden');
-      if (venue.announcement) setShowAnnouncement(true);
+      if (venue.announcement && !seen) setShowAnnouncement(true);
     }, holdMs + 800);
     return () => {
       window.clearTimeout(fade);
@@ -1747,7 +1805,7 @@ ${customFontFaceCss(design)}
               )}
             </span>
             <span className="shrink-0 text-xs font-semibold underline-offset-2 hover:underline">
-              {venue.announcement.buttonText || 'Detaylar'} →
+              {venue.announcement.buttonText || t.details} →
             </span>
           </button>
         </div>
@@ -1771,7 +1829,7 @@ ${customFontFaceCss(design)}
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t.searchPlaceholder(menus.find((m) => m.id === activeMenuId)?.name ?? venue.name)}
+            placeholder={t.searchPlaceholder((showMenuSwitcher && activeMenu?.name) || venue.name)}
             className="min-w-0 flex-1 bg-transparent outline-none"
             style={{ color: design.textColor }}
           />
@@ -2953,12 +3011,12 @@ function CategoryListSheet({
 }
 
 function DietaryChip({ code, locale }: { code: string; locale: string }) {
-  const d = (DIETARY as Record<string, { tr: string; en: string; emoji: string } | undefined>)[code];
+  const d = (DIETARY as Record<string, { id: number; tr: string; en: string; emoji: string } | undefined>)[code];
   if (!d) return null;
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
       <span aria-hidden>{d.emoji}</span>
-      {locale === 'tr' ? d.tr : d.en}
+      {locale === 'tr' ? d.tr : DIETARY_BY_LOCALE[locale]?.split('|')[d.id - 1] ?? d.en}
     </span>
   );
 }
@@ -3197,7 +3255,7 @@ function AdSplash({
         media
       )}
 
-      <AdTextOverlay headline={ad.headline} ticker={ad.tickerText} />
+      <AdTextOverlay headline={ad.headline} ticker={ad.tickerText} x={ad.headlineX} y={ad.headlineY} />
 
       {/* "Reklam" etiketi: misafir ne izlediğini bilmeli. */}
       <span className="absolute left-4 top-4 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/90">

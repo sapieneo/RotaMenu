@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { businessTypeLabel } from '@/lib/business-types';
 import { CategoryPicker } from './category-picker';
 import { AdTextFields } from './ad-text-fields';
+import { AdSpotPlacer } from './ad-spot-placer';
 import { AdTextOverlay } from '@/components/ad-text-overlay';
 
 export type VenueOption = {
@@ -24,6 +25,8 @@ export type AdRow = {
   clickUrl: string | null;
   headline: string | null;
   tickerText: string | null;
+  headlineX: number;
+  headlineY: number;
   allVenues: boolean;
   targetCategories: string[];
   startsOn: string | null;
@@ -116,6 +119,7 @@ function NewAdForm({
   const [clickUrl, setClickUrl] = useState('');
   const [headline, setHeadline] = useState('');
   const [tickerText, setTickerText] = useState('');
+  const [spot, setSpot] = useState({ x: 50, y: 50 });
   const [allVenues, setAllVenues] = useState(false);
   const [targetCategories, setTargetCategories] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
@@ -139,6 +143,8 @@ function NewAdForm({
       form.set('clickUrl', clickUrl.trim());
       form.set('headline', headline.trim());
       form.set('tickerText', tickerText.trim());
+      form.set('headlineX', String(spot.x));
+      form.set('headlineY', String(spot.y));
       form.set('allVenues', String(allVenues));
       form.set('targetCategories', allVenues ? '' : targetCategories.join(','));
       const res = await fetch('/api/admin/ads', { method: 'POST', body: form });
@@ -154,6 +160,8 @@ function NewAdForm({
         clickUrl: a.click_url ?? null,
         headline: a.headline ?? null,
         tickerText: a.ticker_text ?? null,
+        headlineX: a.headline_x ?? 50,
+        headlineY: a.headline_y ?? 50,
         allVenues: Boolean(a.all_venues),
         targetCategories: a.target_categories ?? [],
         startsOn: a.starts_on ?? null,
@@ -168,6 +176,7 @@ function NewAdForm({
       setClickUrl('');
       setHeadline('');
       setTickerText('');
+      setSpot({ x: 50, y: 50 });
       setFile(null);
       setAllVenues(false);
       setTargetCategories([]);
@@ -278,6 +287,18 @@ function NewAdForm({
             onTickerText={setTickerText}
           />
 
+          {localPreview && headline.trim() && (
+            <AdSpotPlacer
+              mediaUrl={localPreview}
+              isVideo={file?.type === 'video/mp4'}
+              headline={headline}
+              tickerText={tickerText || null}
+              x={spot.x}
+              y={spot.y}
+              onChange={(x, y) => setSpot({ x, y })}
+            />
+          )}
+
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"
@@ -363,6 +384,8 @@ function AdCard({
           clickUrl: next.clickUrl,
           headline: next.headline,
           tickerText: next.tickerText,
+          headlineX: next.headlineX,
+          headlineY: next.headlineY,
           allVenues: next.allVenues,
           targetCategories: next.targetCategories,
           isActive: next.isActive,
@@ -561,6 +584,19 @@ function AdCard({
               onHeadline={(v) => setDraft({ ...draft, headline: v || null })}
               onTickerText={(v) => setDraft({ ...draft, tickerText: v || null })}
             />
+            {draft.headline && (
+              <div className="mt-4">
+                <AdSpotPlacer
+                  mediaUrl={draft.mediaUrl}
+                  isVideo={draft.mediaType === 'video'}
+                  headline={draft.headline}
+                  tickerText={draft.tickerText}
+                  x={draft.headlineX}
+                  y={draft.headlineY}
+                  onChange={(headlineX, headlineY) => setDraft((d) => ({ ...d, headlineX, headlineY }))}
+                />
+              </div>
+            )}
           </div>
 
           <div className="mt-4">
@@ -703,7 +739,7 @@ function AdPreview({ ad, onClose }: { ad: AdRow; onClose: () => void }) {
           <img src={ad.mediaUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
         )}
 
-        <AdTextOverlay headline={ad.headline} ticker={ad.tickerText} />
+        <AdTextOverlay headline={ad.headline} ticker={ad.tickerText} x={ad.headlineX} y={ad.headlineY} />
 
         <span className="absolute left-4 top-4 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/90">
           Reklam

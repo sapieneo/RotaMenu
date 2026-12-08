@@ -101,6 +101,8 @@ export default async function AdsPage() {
     clickUrl: (a.click_url as string | null) ?? null,
     headline: (a.headline as string | null) ?? null,
     tickerText: (a.ticker_text as string | null) ?? null,
+    headlineX: (a.headline_x as number | null) ?? 50,
+    headlineY: (a.headline_y as number | null) ?? 50,
     allVenues: Boolean(a.all_venues),
     targetCategories: (a.target_categories as string[] | null) ?? [],
     startsOn: (a.starts_on as string | null) ?? null,

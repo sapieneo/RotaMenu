@@ -33,6 +33,18 @@ export default async function menuTranslateBackground(request: Request, _context
   const payload = parsePayload(body);
   if (!payload) return new Response(null, { status: 400 });
   const supabaseUrl = requireEnv('NEXT_PUBLIC_SUPABASE_URL');
+  // İşletme metinleri değişti: menünün kullandığı tüm dillere yeniden çevir.
+  if ('venueId' in payload) {
+    try {
+      await translateVenueTexts(supabaseUrl, serviceRoleKey, payload.venueId);
+    } catch (error) {
+      console.error('Venue text translation failed', {
+        venueId: payload.venueId,
+        message: error instanceof Error ? error.message : 'unknown',
+      });
+    }
+    return new Response(null, { status: 202 });
+  }
   const job = await claimJob(supabaseUrl, serviceRoleKey, payload.jobId);
   if (!job) return new Response(null, { status: 202 });
 
@@ -163,11 +175,77 @@ async function processJob(supabaseUrl: string, key: string, job: Job) {
     }
   }
 
+  if (job.job_type === 'translation') {
+    // İşletme metinleri yardımcı iş: başarısız olursa menü çevirisi yine tamamlanır.
+    try {
+      const menus = await restGet<Array<{ venue_id: string }>>(supabaseUrl, key, 'menus', {
+        id: `eq.${job.menu_id}`,
+        select: 'venue_id',
+      });
+      if (menus[0]) await translateVenueTexts(supabaseUrl, key, menus[0].venue_id, [job.locale]);
+    } catch (error) {
+      console.error('Venue text translation failed', {
+        jobId: job.id,
+        message: error instanceof Error ? error.message : 'unknown',
+      });
+    }
+  }
+
   await updateJob(supabaseUrl, key, job.id, {
     status: 'completed',
     progress: 100,
     error_message: null,
   });
+}
+
+/** `only` verilmezse menüde tamamlanmış çevirisi olan tüm diller. */
+async function translateVenueTexts(url: string, key: string, venueId: string, only?: string[]) {
+  const { MENU_LANGUAGE_BY_CODE } = await import('../../src/lib/languages');
+  const { buildVenueTextTranslation } = await import('../../src/lib/venue-text-translate');
+  const { VENUE_TEXT_FIELDS } = await import('../../src/lib/venue-text');
+  const venues = await restGet<Array<Record<string, unknown>>>(url, key, 'venues', {
+    id: `eq.${venueId}`,
+    select: [...VENUE_TEXT_FIELDS, 'text_translations'].join(','),
+  });
+  const venue = venues[0];
+  if (!venue) return;
+
+  let locales = only;
+  if (!locales) {
+    const menus = await restGet<Array<{ id: string }>>(url, key, 'menus', {
+      venue_id: `eq.${venueId}`,
+      select: 'id',
+    });
+    if (!menus.length) return;
+    const jobs = await restGet<Array<{ locale: string }>>(url, key, 'menu_translation_jobs', {
+      menu_id: `in.(${menus.map((menu) => menu.id).join(',')})`,
+      job_type: 'eq.translation',
+      status: 'eq.completed',
+      select: 'locale',
+    });
+    locales = [...new Set(jobs.map((job) => job.locale))];
+  }
+
+  const existing = (venue.text_translations ?? {}) as Record<string, object>;
+  await Promise.all(
+    locales.map(async (locale) => {
+      const language = MENU_LANGUAGE_BY_CODE.get(locale);
+      if (!language) return;
+      const data = await withRetry(() =>
+        buildVenueTextTranslation(venue, existing[locale] ?? {}, language.nativeName, {
+          apiKey: requireEnv('OPENAI_API_KEY'),
+          model: Netlify.env.get('OPENAI_TRANSLATION_MODEL'),
+        })
+      );
+      if (!data) return;
+      const response = await fetch(`${url}/rest/v1/rpc/set_venue_text_translation`, {
+        method: 'POST',
+        headers: adminHeaders(key),
+        body: JSON.stringify({ p_venue: venueId, p_locale: locale, p_data: data }),
+      });
+      if (!response.ok) throw new Error(`venue text write failed (${response.status})`);
+    })
+  );
 }
 
 async function withRetry<T>(operation: () => Promise<T>, attempts = 3): Promise<T> {
@@ -196,9 +274,12 @@ async function verifySignature(body: string, signature: string, secret: string) 
   });
 }
 
-function parsePayload(body: string): Payload | null {
+function parsePayload(body: string): Payload | { venueId: string } | null {
   try {
-    const value = JSON.parse(body) as Partial<Payload>;
+    const value = JSON.parse(body) as Partial<Payload> & { venueId?: unknown };
+    if (typeof value.venueId === 'string' && /^[0-9a-f-]{36}$/i.test(value.venueId)) {
+      return { venueId: value.venueId };
+    }
     if (typeof value.jobId !== 'string') return null;
     const followupJobIds = Array.isArray(value.followupJobIds)
       ? value.followupJobIds.filter((id): id is string => typeof id === 'string').slice(0, 20)

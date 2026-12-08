@@ -51,6 +51,8 @@ const patchSchema = z.object({
   targetCategories: categoriesSchema.optional(),
   headline: z.string().trim().max(AD_HEADLINE_MAX).nullish(),
   tickerText: z.string().trim().max(AD_TICKER_MAX).nullish(),
+  headlineX: z.number().int().min(0).max(100).optional(),
+  headlineY: z.number().int().min(0).max(100).optional(),
   isActive: z.boolean().optional(),
   weight: z.number().int().min(1).max(10).optional(),
   startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -112,6 +114,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Reklam metni çok uzun.' }, { status: 400 });
   }
 
+  const headlineX = Number(form.get('headlineX') ?? 50);
+  const headlineY = Number(form.get('headlineY') ?? 50);
+  if (![headlineX, headlineY].every((n) => Number.isInteger(n) && n >= 0 && n <= 100)) {
+    return NextResponse.json({ error: 'Geçersiz metin konumu.' }, { status: 400 });
+  }
+
   const admin = createAdminClient();
   const path = `${crypto.randomUUID()}.${EXT[file.type]}`;
   const { error: upErr } = await admin.storage
@@ -137,6 +145,8 @@ export async function POST(request: NextRequest) {
       target_categories: categories.data,
       headline: headline || null,
       ticker_text: tickerText || null,
+      headline_x: headlineX,
+      headline_y: headlineY,
       is_active: true,
     })
     .select('*')
@@ -171,6 +181,8 @@ export async function PATCH(request: NextRequest) {
   if (b.targetCategories !== undefined) patch.target_categories = b.targetCategories;
   if (b.headline !== undefined) patch.headline = b.headline || null;
   if (b.tickerText !== undefined) patch.ticker_text = b.tickerText || null;
+  if (b.headlineX !== undefined) patch.headline_x = b.headlineX;
+  if (b.headlineY !== undefined) patch.headline_y = b.headlineY;
   if (b.isActive !== undefined) patch.is_active = b.isActive;
   if (b.weight !== undefined) patch.weight = b.weight;
   if (b.startsOn !== undefined) patch.starts_on = b.startsOn || null;

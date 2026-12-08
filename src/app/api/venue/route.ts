@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server';
 import { resolvePlanContext, UPGRADE_MESSAGES } from '@/lib/plans';
 import { isAllowedBackgroundImageUrl } from '@/lib/schemas/design';
 import { weeklyHoursSchema } from '@/lib/opening-hours';
+import { enqueueVenueTextTranslation } from '@/lib/translation-refresh';
+import { VENUE_TEXT_FIELDS } from '@/lib/venue-text';
 
 export const runtime = 'nodejs';
 
@@ -221,6 +223,12 @@ export async function PATCH(request: NextRequest) {
   }
   if (!updated) {
     return NextResponse.json({ error: 'İşletme bulunamadı veya yetkin yok.' }, { status: 403 });
+  }
+
+  // Çevrilen bir metin değiştiyse çevirileri arka planda yenile. Sonuç beklenmez:
+  // kayıt başarılı; çeviri gelene kadar misafir Türkçe metni görür.
+  if (VENUE_TEXT_FIELDS.some((field) => field in patch)) {
+    await enqueueVenueTextTranslation(b.venueId);
   }
 
   return NextResponse.json({

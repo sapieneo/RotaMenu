@@ -85,7 +85,7 @@ export default async function GuestMenuPage({
 
   const { data: venue } = await supabase
     .from('venues')
-    .select('id, org_id, name, description, logo_url, cover_url, currency_code, is_published, address, phone, whatsapp, instagram, google_maps_url, google_review_url, wifi_ssid, opening_hours, opening_hours_json, design_settings, is_suspended, announcement_title, announcement_body, announcement_image_url, announcement_button_text, story')
+    .select('id, org_id, name, description, logo_url, cover_url, currency_code, is_published, address, phone, whatsapp, instagram, google_maps_url, google_review_url, wifi_ssid, opening_hours, opening_hours_json, design_settings, is_suspended, announcement_title, announcement_body, announcement_image_url, announcement_button_text, story, text_translations')
     .eq('slug', params.slug)
     .maybeSingle();
 
@@ -376,6 +376,7 @@ export default async function GuestMenuPage({
     showBadge,
     design: normalizeMenuDesign(previewDesignOverride ?? venue.design_settings),
     story: venue.story ?? null,
+    textTranslations: (venue.text_translations as GuestVenue['textTranslations']) ?? {},
     googleReviewUrl: venue.google_review_url ?? null,
     hours: guestHours,
     photos: (photoRows ?? []).map((p) => ({ url: p.url as string, caption: (p.caption as string | null) ?? null })),

@@ -297,10 +297,10 @@ export const MENU_DESIGN_PRESETS: MenuDesignPreset[] = [
   {
     templateId: 'sade-menu', name: 'Sade Menü', description: 'Yalnız yazı: ürün adı ve fiyat. Büyük, okunaklı, karışıklık yok.', mood: 'Kolay Okunur',
     keywords: 'sade menü, yalnız yazı, görselsiz, büyük yazı, okunaklı, yaşlı, basit',
-    backgroundColor: '#ffffff', surfaceColor: '#ffffff', primaryColor: '#111111', accentColor: '#444444',
+    backgroundColor: '#f6f1e7', surfaceColor: '#f6f1e7', primaryColor: '#111111', accentColor: '#444444',
     textColor: '#111111', mutedTextColor: '#4b4b4b', headingFont: FONT_OPTIONS[0].value,
-    bodyFont: FONT_OPTIONS[0].value, baseFontSize: 18, headingScale: 1.2, priceColor: '#111111', cardColor: '#ffffff',
-    cardOpacity: 100, cardRadius: 8, itemSpacing: 8, dividerColor: '#d4d4d4', dividerOpacity: 100,
+    bodyFont: FONT_OPTIONS[0].value, baseFontSize: 18, headingScale: 1.2, priceColor: '#111111', cardColor: '#fbf8f1',
+    cardOpacity: 100, cardRadius: 8, itemSpacing: 8, dividerColor: '#d8cfbd', dividerOpacity: 100,
     texture: 'none', textureOpacity: 0, backgroundImageUrl: null, backgroundImageOpacity: 100,
     backgroundImageMode: 'cover', layout: 'text', headerHeight: 160, logoSize: 56, logoPositionX: 50, heroImageRadius: 16, groupFrameRadius: 16,
   },

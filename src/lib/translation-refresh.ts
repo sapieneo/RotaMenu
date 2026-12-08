@@ -25,9 +25,19 @@ export async function enqueueTranslationJob(
   jobId: string,
   followupJobIds: string[] = []
 ): Promise<boolean> {
+  return callTranslationWorker(origin, { jobId, followupJobIds });
+}
+
+/** İşletme metinleri (tanıtım, saat yazısı…) değişince yeniden çevrilsin. */
+export async function enqueueVenueTextTranslation(venueId: string): Promise<boolean> {
+  const origin = getNetlifyOrigin();
+  return origin ? callTranslationWorker(origin, { venueId }) : false;
+}
+
+async function callTranslationWorker(origin: string, body: object): Promise<boolean> {
   const secret = getEnv('SUPABASE_SERVICE_ROLE_KEY');
   if (!secret) return false;
-  const payload = JSON.stringify({ jobId, followupJobIds });
+  const payload = JSON.stringify(body);
   const signature = signTranslationBackgroundPayload(payload, secret);
   try {
     const response = await fetch(`${origin}/.netlify/functions/menu-translate-background`, {
