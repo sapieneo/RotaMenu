@@ -611,10 +611,11 @@ export function DesignStudio({
 
           {showDetailed && (
             <>
-              <ControlSection title="Menü düzeni" description="Ürünleri geniş tek sütunda veya yoğun menüler için iki sütunda göster.">
-                <div className="grid grid-cols-2 gap-3">
+              <ControlSection title="Menü düzeni" description="Ürünleri geniş tek sütunda, iki sütunda veya yalnız yazı olarak göster.">
+                <div className="grid grid-cols-3 gap-3">
                   <LayoutChoice title="Tek kolon" description="Fotoğraflı ve ferah" active={settings.layout === 'single'} columns={1} onClick={() => update('layout', 'single')} />
                   <LayoutChoice title="Çift kolon" description="Kompakt ve hızlı taranır" active={settings.layout === 'two-column'} columns={2} onClick={() => update('layout', 'two-column')} />
+                  <LayoutChoice title="Sade" description="Yalnız ad ve fiyat" active={settings.layout === 'text'} columns={1} onClick={() => update('layout', 'text')} />
                 </div>
               </ControlSection>
 

@@ -6,6 +6,8 @@ export type GuestAd = {
   mediaType: 'image' | 'video';
   durationSeconds: number;
   clickUrl: string | null;
+  headline: string | null;
+  tickerText: string | null;
 };
 
 type AdRow = {
@@ -14,6 +16,8 @@ type AdRow = {
   media_type: 'image' | 'video';
   duration_seconds: number;
   click_url: string | null;
+  headline: string | null;
+  ticker_text: string | null;
   weight: number;
 };
 
@@ -52,7 +56,7 @@ export async function pickAdForVenue(venueId: string): Promise<GuestAd | null> {
 
   const { data: rows } = await admin
     .from('ads')
-    .select('id, media_url, media_type, duration_seconds, click_url, weight')
+    .select('id, media_url, media_type, duration_seconds, click_url, headline, ticker_text, weight')
     .eq('is_active', true)
     .or(`starts_on.is.null,starts_on.lte.${today}`)
     .or(`ends_on.is.null,ends_on.gte.${today}`)
@@ -78,5 +82,7 @@ export async function pickAdForVenue(venueId: string): Promise<GuestAd | null> {
     mediaType: chosen.media_type,
     durationSeconds: chosen.duration_seconds,
     clickUrl: chosen.click_url,
+    headline: chosen.headline,
+    tickerText: chosen.ticker_text,
   };
 }

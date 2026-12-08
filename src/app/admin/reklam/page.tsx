@@ -99,6 +99,8 @@ export default async function AdsPage() {
     mediaType: a.media_type as 'image' | 'video',
     durationSeconds: a.duration_seconds as number,
     clickUrl: (a.click_url as string | null) ?? null,
+    headline: (a.headline as string | null) ?? null,
+    tickerText: (a.ticker_text as string | null) ?? null,
     allVenues: Boolean(a.all_venues),
     targetCategories: (a.target_categories as string[] | null) ?? [],
     startsOn: (a.starts_on as string | null) ?? null,

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/server';
 import { isAdminSession } from '@/lib/admin-auth';
 import { BUSINESS_TYPE_IDS } from '@/lib/business-types';
+import { AD_HEADLINE_MAX, AD_TICKER_MAX } from '@/lib/ad-limits';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -48,6 +49,8 @@ const patchSchema = z.object({
   clickUrl: z.string().trim().max(500).nullish(),
   allVenues: z.boolean().optional(),
   targetCategories: categoriesSchema.optional(),
+  headline: z.string().trim().max(AD_HEADLINE_MAX).nullish(),
+  tickerText: z.string().trim().max(AD_TICKER_MAX).nullish(),
   isActive: z.boolean().optional(),
   weight: z.number().int().min(1).max(10).optional(),
   startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -103,6 +106,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Geçersiz kategori.' }, { status: 400 });
   }
 
+  const headline = String(form.get('headline') ?? '').trim();
+  const tickerText = String(form.get('tickerText') ?? '').trim();
+  if (headline.length > AD_HEADLINE_MAX || tickerText.length > AD_TICKER_MAX) {
+    return NextResponse.json({ error: 'Reklam metni çok uzun.' }, { status: 400 });
+  }
+
   const admin = createAdminClient();
   const path = `${crypto.randomUUID()}.${EXT[file.type]}`;
   const { error: upErr } = await admin.storage
@@ -126,6 +135,8 @@ export async function POST(request: NextRequest) {
       click_url: safeClickUrl(String(form.get('clickUrl') ?? '')),
       all_venues: String(form.get('allVenues') ?? '') === 'true',
       target_categories: categories.data,
+      headline: headline || null,
+      ticker_text: tickerText || null,
       is_active: true,
     })
     .select('*')
@@ -158,6 +169,8 @@ export async function PATCH(request: NextRequest) {
   if (b.clickUrl !== undefined) patch.click_url = safeClickUrl(b.clickUrl);
   if (b.allVenues !== undefined) patch.all_venues = b.allVenues;
   if (b.targetCategories !== undefined) patch.target_categories = b.targetCategories;
+  if (b.headline !== undefined) patch.headline = b.headline || null;
+  if (b.tickerText !== undefined) patch.ticker_text = b.tickerText || null;
   if (b.isActive !== undefined) patch.is_active = b.isActive;
   if (b.weight !== undefined) patch.weight = b.weight;
   if (b.startsOn !== undefined) patch.starts_on = b.startsOn || null;

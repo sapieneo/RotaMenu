@@ -1,10 +1,12 @@
 'use client';
 
+import { AdTextOverlay } from '@/components/ad-text-overlay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ALLERGENS } from '@/lib/allergens';
 import { DIETARY } from '@/lib/dietary';
 import { formatPrice } from '@/lib/currency';
-import { customFontFaceCss, hexToRgba, menuBackgroundStyle, normalizeMenuDesign, type MenuDesignSettings } from '@/lib/themes';
+import { customFontFaceCss, EASY_MENU_DESIGN, hexToRgba, menuBackgroundStyle, normalizeMenuDesign, type MenuDesignSettings } from '@/lib/themes';
+import { TextMenu } from './text-menu';
 import { Sheet } from '@/components/ui/sheet';
 import { Pressable } from '@/components/ui/pressable';
 
@@ -76,6 +78,10 @@ type UiStrings = {
   venuePhotos: string;
   browseCategories: string;
   advertisement: string;
+  /* ── Kolay (yalnız yazı) menü ── */
+  easyMenu: string;
+  detailedMenu: string;
+  allergenFilterActive: string;
 };
 
 const UI_TR: UiStrings = {
@@ -131,11 +137,14 @@ const UI_TR: UiStrings = {
   closedToday: 'Bugün kapalı',
   weekHours: 'Tüm hafta',
   rateOnGoogle: 'Google’da değerlendir',
-  callVenue: 'Ara',
+  callVenue: 'Telefon',
   getDirections: 'Yol tarifi',
   venuePhotos: 'Mekandan kareler',
   browseCategories: 'Kategoriler',
   advertisement: 'Reklam',
+  easyMenu: 'Kolay menü',
+  detailedMenu: 'Detaylı menü',
+  allergenFilterActive: 'Alerjen filtresi açık: bazı ürünler gizli.',
 };
 
 const UI_EN: UiStrings = {
@@ -196,6 +205,9 @@ const UI_EN: UiStrings = {
   venuePhotos: 'Photos',
   browseCategories: 'Categories',
   advertisement: 'Ad',
+  easyMenu: 'Easy menu',
+  detailedMenu: 'Full menu',
+  allergenFilterActive: 'Allergen filter is on: some items are hidden.',
 };
 
 /** Türkçe dışındaki her dil İngilizce arayüze düşer. */
@@ -267,6 +279,8 @@ export type GuestAd = {
   mediaType: 'image' | 'video';
   durationSeconds: number;
   clickUrl: string | null;
+  headline: string | null;
+  tickerText: string | null;
   /**
    * Gösterim/tıklama sayaca yazılsın mı?
    *
@@ -1189,6 +1203,33 @@ export function GuestMenu({
     setActive(visibleCategories[0]?.id ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMenuId]);
+  /**
+   * "Kolay menü": yalnız ürün adı ve fiyatı. Seçim sekme açık kaldıkça
+   * hatırlanır. İşletme "Sade Menü" tasarımını seçtiyse menü zaten böyledir
+   * (`design.layout === 'text'`) ve geçiş tuşları gösterilmez.
+   */
+  const [easyMode, setEasyMode] = useState(false);
+  const textDesignChosen = design.layout === 'text';
+  const textMode = textDesignChosen || easyMode;
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem('ros:easy-menu') === '1') setEasyMode(true);
+    } catch {
+      /* sessionStorage kapalıysa normal menüyle açılır */
+    }
+  }, []);
+  function toggleEasyMode(on: boolean) {
+    setEasyMode(on);
+    setQuery('');
+    try {
+      if (on) window.sessionStorage.setItem('ros:easy-menu', '1');
+      else window.sessionStorage.removeItem('ros:easy-menu');
+    } catch {
+      /* hatırlanamasa da geçiş çalışır */
+    }
+    window.scrollTo(0, 0);
+  }
+
   const [selected, setSelected] = useState<GuestItem | null>(null);
   const [categoryListOpen, setCategoryListOpen] = useState(false);
 
@@ -1284,7 +1325,8 @@ export function GuestMenu({
     );
     Object.values(sectionRefs.current).forEach((el) => el && observer.observe(el));
     return () => observer.disconnect();
-  }, [renderedCategories]);
+    // textMode: kolay menüden dönünce bölümler yeniden oluşur, tekrar izlenmeli.
+  }, [renderedCategories, textMode]);
 
   // Aktif sekmeyi yatay şeritte ortala. ÖNEMLİ: yalnızca nav'ı yatay kaydır;
   // scrollIntoView kullanılırsa sayfayı dikey de kaydırıp "yukarı yaylanma"
@@ -1392,6 +1434,130 @@ ${customFontFaceCss(design)}
   .gm-card:hover{transform:none}
   .gm-card:hover .gm-img-zoom img,.gm-feat:hover .gm-img-zoom img{transform:none}
 }`;
+
+  if (textMode) {
+    const plain = textDesignChosen ? design : EASY_MENU_DESIGN;
+    return (
+      <div
+        lang={locale}
+        className="gm-root mx-auto min-h-screen w-full pb-16 lg:max-w-3xl"
+        style={{
+          ...menuBackgroundStyle(plain),
+          color: plain.textColor,
+          fontFamily: plain.bodyFont,
+          fontSize: `${plain.baseFontSize}px`,
+        }}
+      >
+        <style dangerouslySetInnerHTML={{ __html: gmCss }} />
+        {splash !== 'hidden' && (
+          <SplashScreen venue={venue} design={design} t={t} fading={splash === 'fading'} ad={ad} venueId={venueId} />
+        )}
+        {venue.announcement && showAnnouncement && (
+          <WelcomeAnnouncement
+            announcement={venue.announcement}
+            design={design}
+            t={t}
+            onSeeChefPicks={null}
+            onClose={() => setShowAnnouncement(false)}
+          />
+        )}
+
+        <header
+          className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b px-5 py-3"
+          style={{ borderColor: hexToRgba(plain.dividerColor, plain.dividerOpacity), backgroundColor: plain.surfaceColor }}
+        >
+          <h1 className="min-w-0 break-words text-xl font-bold leading-tight" style={{ fontFamily: plain.headingFont }}>
+            {venue.name}
+          </h1>
+          {!textDesignChosen && (
+            <button
+              type="button"
+              onClick={() => toggleEasyMode(false)}
+              className="min-h-[44px] shrink-0 rounded-full border-2 px-4 text-sm font-bold"
+              style={{ borderColor: plain.textColor, color: plain.textColor }}
+            >
+              {t.detailedMenu}
+            </button>
+          )}
+        </header>
+
+        {!venue.isPublished && (
+          <div className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-800">{t.notPublished}</div>
+        )}
+
+        {availableLocales.length > 1 && (
+          <div className="relative z-30 flex px-5 pt-3">
+            <LanguageSwitcher
+              languages={availableLocales}
+              locale={locale}
+              onSelect={switchLocale}
+              design={plain}
+              t={t}
+              reserveMenuSpace={false}
+            />
+          </div>
+        )}
+
+        {showMenuSwitcher && (
+          <nav className="flex flex-wrap gap-2 px-5 pt-3" aria-label={t.mainMenusTitle}>
+            {menus.map((m) => {
+              const on = m.id === activeMenuId;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setActiveMenuId(m.id)}
+                  className="min-h-[44px] rounded-full border-2 px-4 text-base font-semibold"
+                  style={
+                    on
+                      ? { borderColor: plain.textColor, backgroundColor: plain.textColor, color: plain.surfaceColor }
+                      : { borderColor: hexToRgba(plain.dividerColor, 100), color: plain.textColor }
+                  }
+                >
+                  {m.name}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+
+        {hiddenAllergens.size > 0 && (
+          <p className="px-5 pt-3 text-sm font-semibold">{t.allergenFilterActive}</p>
+        )}
+
+        <TextMenu
+          categories={renderedCategories.map((c) => ({ ...c, items: visibleItemsOf(c) }))}
+          currency={venue.currency}
+          design={plain}
+          emptyText={hiddenAllergens.size > 0 ? t.noItemsForFilters : t.menuBeingPrepared}
+          onOpen={openItem}
+        />
+
+        {venue.story && (
+          <section className="mx-auto max-w-2xl px-5 pt-8">
+            <h2 className="text-base font-bold">{t.terms}</h2>
+            <p className="mt-2 whitespace-pre-line text-sm leading-relaxed" style={{ color: plain.mutedTextColor }}>
+              {venue.story}
+            </p>
+          </section>
+        )}
+
+        <ContactFooter venue={{ ...venue, design: plain }} t={t} />
+
+        {selected && (
+          <ItemModal
+            item={selected}
+            currency={venue.currency}
+            design={design}
+            t={t}
+            locale={locale}
+            onClose={() => setSelected(null)}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1549,6 +1715,7 @@ ${customFontFaceCss(design)}
           t={t}
           onOpenWeek={() => setShowWeekHours(true)}
           onOpenPhotos={() => setShowPhotos(true)}
+          onEasyMenu={() => toggleEasyMode(true)}
         />
       </header>
 
@@ -2289,21 +2456,26 @@ function VenueAction({
   label,
   children,
   design,
+  emphasized = false,
 }: {
   href?: string | null;
   onClick?: () => void;
   label: string;
   children: React.ReactNode;
   design: MenuDesignSettings;
+  /** Dolu renkli daire — kolay menü tuşu kolay bulunsun diye. */
+  emphasized?: boolean;
 }) {
   const inner = (
     <>
       <span
         className="flex h-11 w-11 items-center justify-center rounded-full border"
         style={{
-          borderColor: hexToRgba(design.dividerColor, Math.max(design.dividerOpacity, 45)),
-          backgroundColor: hexToRgba(design.primaryColor, 10),
-          color: design.primaryColor,
+          borderColor: emphasized
+            ? design.primaryColor
+            : hexToRgba(design.dividerColor, Math.max(design.dividerOpacity, 45)),
+          backgroundColor: emphasized ? design.primaryColor : hexToRgba(design.primaryColor, 10),
+          color: emphasized ? design.surfaceColor : design.primaryColor,
         }}
       >
         {children}
@@ -2350,12 +2522,14 @@ function VenueInfoCard({
   t,
   onOpenWeek,
   onOpenPhotos,
+  onEasyMenu,
 }: {
   venue: GuestVenue;
   design: MenuDesignSettings;
   t: UiStrings;
   onOpenWeek: () => void;
   onOpenPhotos: () => void;
+  onEasyMenu: () => void;
 }) {
   const tel = venue.phone ? `tel:${venue.phone.replace(/\s/g, '')}` : null;
   const maps = safeHref(venue.googleMapsUrl);
@@ -2377,11 +2551,6 @@ function VenueInfoCard({
       ? t.closedToday
       : today.range
     : venue.hours?.fallback ?? null;
-
-  const actions =
-    Boolean(tel) || Boolean(maps) || Boolean(ig) || Boolean(wa) || Boolean(review) || venue.photos.length > 0;
-
-  if (!venue.description && !hoursText && !actions) return null;
 
   return (
     <div className="px-5 pt-3 pb-4">
@@ -2428,58 +2597,61 @@ function VenueInfoCard({
         </button>
       )}
 
-      {actions && (
-        <div className="mt-4 flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {tel && (
-            <VenueAction href={tel} label={t.callVenue} design={design}>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
-                <path d="M4 5c0-.6.4-1 1-1h2.5c.5 0 .9.3 1 .8l.8 3c.1.4 0 .8-.4 1L7.5 10a12 12 0 0 0 6.5 6.5l1.2-1.4c.3-.3.7-.4 1-.3l3 .8c.5.1.8.5.8 1V19c0 .6-.4 1-1 1A15 15 0 0 1 4 5Z" />
-              </svg>
-            </VenueAction>
-          )}
-          {maps && (
-            <VenueAction href={maps} label={t.getDirections} design={design}>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
-                <path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z" />
-                <circle cx="12" cy="10" r="2.5" />
-              </svg>
-            </VenueAction>
-          )}
-          {ig && (
-            <VenueAction href={ig} label="Instagram" design={design}>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
-                <rect x="3.5" y="3.5" width="17" height="17" rx="5" />
-                <circle cx="12" cy="12" r="4" />
-                <circle cx="17" cy="7" r="1" fill="currentColor" stroke="none" />
-              </svg>
-            </VenueAction>
-          )}
-          {wa && (
-            <VenueAction href={wa} label="WhatsApp" design={design}>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
-                <path d="M20 12a8 8 0 0 1-11.9 7L4 20l1.1-3.9A8 8 0 1 1 20 12Z" />
-                <path d="M9 9.5c0 3 2.5 5.5 5.5 5.5.6 0 1-.5 1-1l-1.4-.7-.9.9a5 5 0 0 1-2.4-2.4l.9-.9L11 9.5c0-.5-.4-1-1-1s-1 .4-1 1Z" />
-              </svg>
-            </VenueAction>
-          )}
-          {review && (
-            <VenueAction href={review} label={t.rateOnGoogle} design={design}>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
-                <path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.7l5.4-.8L12 4Z" />
-              </svg>
-            </VenueAction>
-          )}
-          {venue.photos.length > 0 && (
-            <VenueAction onClick={onOpenPhotos} label={t.venuePhotos} design={design}>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
-                <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
-                <circle cx="9" cy="10" r="1.6" />
-                <path d="m4.5 17 4.6-4.3 3.2 3 2.5-2.2 4.7 4.2" />
-              </svg>
-            </VenueAction>
-          )}
-        </div>
-      )}
+      <div className="mt-4 flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {maps && (
+          <VenueAction href={maps} label={t.getDirections} design={design}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
+              <path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z" />
+              <circle cx="12" cy="10" r="2.5" />
+            </svg>
+          </VenueAction>
+        )}
+        {ig && (
+          <VenueAction href={ig} label="Instagram" design={design}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
+              <rect x="3.5" y="3.5" width="17" height="17" rx="5" />
+              <circle cx="12" cy="12" r="4" />
+              <circle cx="17" cy="7" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </VenueAction>
+        )}
+        {tel && (
+          <VenueAction href={tel} label={t.callVenue} design={design}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
+              <path d="M4 5c0-.6.4-1 1-1h2.5c.5 0 .9.3 1 .8l.8 3c.1.4 0 .8-.4 1L7.5 10a12 12 0 0 0 6.5 6.5l1.2-1.4c.3-.3.7-.4 1-.3l3 .8c.5.1.8.5.8 1V19c0 .6-.4 1-1 1A15 15 0 0 1 4 5Z" />
+            </svg>
+          </VenueAction>
+        )}
+        <VenueAction onClick={onEasyMenu} label={t.easyMenu} design={design} emphasized>
+          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
+            <path d="M5 7h14M5 12h14M5 17h14" />
+          </svg>
+        </VenueAction>
+        {wa && (
+          <VenueAction href={wa} label="WhatsApp" design={design}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
+              <path d="M20 12a8 8 0 0 1-11.9 7L4 20l1.1-3.9A8 8 0 1 1 20 12Z" />
+              <path d="M9 9.5c0 3 2.5 5.5 5.5 5.5.6 0 1-.5 1-1l-1.4-.7-.9.9a5 5 0 0 1-2.4-2.4l.9-.9L11 9.5c0-.5-.4-1-1-1s-1 .4-1 1Z" />
+            </svg>
+          </VenueAction>
+        )}
+        {review && (
+          <VenueAction href={review} label={t.rateOnGoogle} design={design}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
+              <path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.7l5.4-.8L12 4Z" />
+            </svg>
+          </VenueAction>
+        )}
+        {venue.photos.length > 0 && (
+          <VenueAction onClick={onOpenPhotos} label={t.venuePhotos} design={design}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden {...strokeProps}>
+              <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
+              <circle cx="9" cy="10" r="1.6" />
+              <path d="m4.5 17 4.6-4.3 3.2 3 2.5-2.2 4.7 4.2" />
+            </svg>
+          </VenueAction>
+        )}
+      </div>
     </div>
   );
 }
@@ -3024,6 +3196,8 @@ function AdSplash({
       ) : (
         media
       )}
+
+      <AdTextOverlay headline={ad.headline} ticker={ad.tickerText} />
 
       {/* "Reklam" etiketi: misafir ne izlediğini bilmeli. */}
       <span className="absolute left-4 top-4 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/90">

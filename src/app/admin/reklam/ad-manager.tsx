@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { businessTypeLabel } from '@/lib/business-types';
 import { CategoryPicker } from './category-picker';
+import { AdTextFields } from './ad-text-fields';
+import { AdTextOverlay } from '@/components/ad-text-overlay';
 
 export type VenueOption = {
   id: string;
@@ -20,6 +22,8 @@ export type AdRow = {
   mediaType: 'image' | 'video';
   durationSeconds: number;
   clickUrl: string | null;
+  headline: string | null;
+  tickerText: string | null;
   allVenues: boolean;
   targetCategories: string[];
   startsOn: string | null;
@@ -83,7 +87,7 @@ export function AdManager({
                 categoryCounts={categoryCounts}
                 onChange={replaceAd}
                 onDeleted={() => setAds((list) => list.filter((a) => a.id !== ad.id))}
-                onPreview={() => setPreview(ad)}
+                onPreview={setPreview}
               />
             ))}
           </div>
@@ -110,6 +114,8 @@ function NewAdForm({
   const [name, setName] = useState('');
   const [duration, setDuration] = useState(5);
   const [clickUrl, setClickUrl] = useState('');
+  const [headline, setHeadline] = useState('');
+  const [tickerText, setTickerText] = useState('');
   const [allVenues, setAllVenues] = useState(false);
   const [targetCategories, setTargetCategories] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
@@ -131,6 +137,8 @@ function NewAdForm({
       form.set('name', name.trim());
       form.set('durationSeconds', String(duration));
       form.set('clickUrl', clickUrl.trim());
+      form.set('headline', headline.trim());
+      form.set('tickerText', tickerText.trim());
       form.set('allVenues', String(allVenues));
       form.set('targetCategories', allVenues ? '' : targetCategories.join(','));
       const res = await fetch('/api/admin/ads', { method: 'POST', body: form });
@@ -144,6 +152,8 @@ function NewAdForm({
         mediaType: a.media_type,
         durationSeconds: a.duration_seconds,
         clickUrl: a.click_url ?? null,
+        headline: a.headline ?? null,
+        tickerText: a.ticker_text ?? null,
         allVenues: Boolean(a.all_venues),
         targetCategories: a.target_categories ?? [],
         startsOn: a.starts_on ?? null,
@@ -156,6 +166,8 @@ function NewAdForm({
       });
       setName('');
       setClickUrl('');
+      setHeadline('');
+      setTickerText('');
       setFile(null);
       setAllVenues(false);
       setTargetCategories([]);
@@ -259,6 +271,13 @@ function NewAdForm({
             />
           </label>
 
+          <AdTextFields
+            headline={headline}
+            tickerText={tickerText}
+            onHeadline={setHeadline}
+            onTickerText={setTickerText}
+          />
+
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"
@@ -322,7 +341,7 @@ function AdCard({
   categoryCounts: Record<string, number>;
   onChange: (ad: AdRow) => void;
   onDeleted: () => void;
-  onPreview: () => void;
+  onPreview: (draft: AdRow) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<AdRow>(ad);
@@ -342,6 +361,8 @@ function AdCard({
           name: next.name,
           durationSeconds: next.durationSeconds,
           clickUrl: next.clickUrl,
+          headline: next.headline,
+          tickerText: next.tickerText,
           allVenues: next.allVenues,
           targetCategories: next.targetCategories,
           isActive: next.isActive,
@@ -403,7 +424,7 @@ function AdCard({
       <div className="flex flex-wrap items-center gap-4 p-4">
         <button
           type="button"
-          onClick={onPreview}
+          onClick={() => onPreview(draft)}
           title="Misafirin gördüğü hâliyle önizle"
           className="h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100"
         >
@@ -534,6 +555,15 @@ function AdCard({
           </div>
 
           <div className="mt-4">
+            <AdTextFields
+              headline={draft.headline ?? ''}
+              tickerText={draft.tickerText ?? ''}
+              onHeadline={(v) => setDraft({ ...draft, headline: v || null })}
+              onTickerText={(v) => setDraft({ ...draft, tickerText: v || null })}
+            />
+          </div>
+
+          <div className="mt-4">
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -613,7 +643,7 @@ function AdCard({
             </button>
             <button
               type="button"
-              onClick={onPreview}
+              onClick={() => onPreview(draft)}
               className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-white"
             >
               Önizle
@@ -673,6 +703,8 @@ function AdPreview({ ad, onClose }: { ad: AdRow; onClose: () => void }) {
           <img src={ad.mediaUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
         )}
 
+        <AdTextOverlay headline={ad.headline} ticker={ad.tickerText} />
+
         <span className="absolute left-4 top-4 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/90">
           Reklam
         </span>
@@ -701,7 +733,7 @@ function AdPreview({ ad, onClose }: { ad: AdRow; onClose: () => void }) {
         </div>
 
         {done && (
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-5 text-center">
+          <div className="absolute inset-x-0 top-20 px-5 text-center drop-shadow-lg">
             <p className="text-sm font-medium text-white">Süre doldu — menü açılır.</p>
           </div>
         )}

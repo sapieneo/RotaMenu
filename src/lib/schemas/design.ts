@@ -42,7 +42,7 @@ export const menuDesignSchema = z.object({
   backgroundImageUrl: z.string().url().nullable(),
   backgroundImageOpacity: z.number().int().min(0).max(100),
   backgroundImageMode: z.enum(['cover', 'tile']),
-  layout: z.enum(['single', 'two-column']),
+  layout: z.enum(['single', 'two-column', 'text']),
   headerHeight: z.number().int().min(60).max(320),
   logoSize: z.number().int().min(24).max(160),
   logoPositionX: z.number().int().min(0).max(100),

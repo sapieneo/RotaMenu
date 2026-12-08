@@ -43,7 +43,8 @@ export interface ThemePreset {
 }
 
 export type TextureId = 'none' | 'paper' | 'linen' | 'dots' | 'grid';
-export type MenuLayout = 'single' | 'two-column';
+/** 'text' = yalnız yazı: ürün adı ve fiyat (Sade Menü). */
+export type MenuLayout = 'single' | 'two-column' | 'text';
 export type BackgroundImageMode = 'cover' | 'tile';
 
 export type MenuDesignSettings = {
@@ -294,6 +295,16 @@ export const MENU_DESIGN_PRESETS: MenuDesignPreset[] = [
     backgroundImageMode: 'cover', layout: 'single', headerHeight: 160, logoSize: 56, logoPositionX: 50, heroImageRadius: 16, groupFrameRadius: 16,
   },
   {
+    templateId: 'sade-menu', name: 'Sade Menü', description: 'Yalnız yazı: ürün adı ve fiyat. Büyük, okunaklı, karışıklık yok.', mood: 'Kolay Okunur',
+    keywords: 'sade menü, yalnız yazı, görselsiz, büyük yazı, okunaklı, yaşlı, basit',
+    backgroundColor: '#ffffff', surfaceColor: '#ffffff', primaryColor: '#111111', accentColor: '#444444',
+    textColor: '#111111', mutedTextColor: '#4b4b4b', headingFont: FONT_OPTIONS[0].value,
+    bodyFont: FONT_OPTIONS[0].value, baseFontSize: 18, headingScale: 1.2, priceColor: '#111111', cardColor: '#ffffff',
+    cardOpacity: 100, cardRadius: 8, itemSpacing: 8, dividerColor: '#d4d4d4', dividerOpacity: 100,
+    texture: 'none', textureOpacity: 0, backgroundImageUrl: null, backgroundImageOpacity: 100,
+    backgroundImageMode: 'cover', layout: 'text', headerHeight: 160, logoSize: 56, logoPositionX: 50, heroImageRadius: 16, groupFrameRadius: 16,
+  },
+  {
     templateId: 'lokanta', name: 'Anadolu Lokantası', description: 'Sıcak, tanıdık ve iştah açıcı.', mood: 'Samimi',
     keywords: 'lokanta, ev yemeği, sıcak, samimi, geleneksel, esnaf, aile',
     backgroundColor: '#f7efe3', surfaceColor: '#fffaf2', primaryColor: '#9a3412', accentColor: '#d97706',
@@ -390,6 +401,11 @@ export const MENU_DESIGN_PRESETS: MenuDesignPreset[] = [
 // bulunur ki preset sırası ileride değişirse varsayılan sessizce kaymasın.
 const DEFAULT_PRESET = MENU_DESIGN_PRESETS.find((p) => p.templateId === 'sade') ?? MENU_DESIGN_PRESETS[0];
 export const DEFAULT_MENU_DESIGN: MenuDesignSettings = stripPresetMeta(DEFAULT_PRESET);
+
+/** Misafirin "Kolay menü" tuşunda kullanılan sabit, yüksek kontrastlı görünüm. */
+export const EASY_MENU_DESIGN: MenuDesignSettings = stripPresetMeta(
+  MENU_DESIGN_PRESETS.find((p) => p.templateId === 'sade-menu')!
+);
 
 export function stripPresetMeta(preset: MenuDesignPreset): MenuDesignSettings {
   const { name: _name, description: _description, mood: _mood, keywords: _keywords, ...settings } = preset;
